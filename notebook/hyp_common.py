@@ -333,6 +333,7 @@ def collect(sdir):
                 continue
             s = pd.read_csv(sp)
             s['variant'], s['case'] = os.path.basename(vdir), os.path.basename(fig)
+            s['cov_target'] = coverage_nominal(s['nens']) if 'nens' in s.columns else 0.9
             s['scenario'] = s['scenario'].astype(str).str.replace(r'^(NC|HC|LC)_', '', regex=True)   # 'NC_ic_Ks_upd' -> 'ic_Ks_upd'
             pp = os.path.join(fig, 'parameters_summary.csv')
             if os.path.isfile(pp):
@@ -341,6 +342,13 @@ def collect(sdir):
                 s = s.merge(p[keep], on='run', how='left')
             frames.append(s)
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=['variant', 'case', 'run'])
+
+
+def coverage_nominal(nens, level=0.9):
+    """Coverage of the 5-95 % band that a PERFECTLY calibrated ensemble of nens members reaches: level (nens-1)/(nens+1).
+    N=16: 0.794, N=32: 0.845, N=64: 0.872 (checked on the synthetic twin truth, tests/test_hyp_framework.py)."""
+    n = pd.to_numeric(nens, errors='coerce')
+    return level * (n - 1) / (n + 1)
 
 
 def lower_better(x, kind, target=None):
@@ -382,6 +390,8 @@ def compare(df, col, kind, group_col, base, other, target=None, key=('scenario',
     """decide() on the per-seed difference other - base of `col` between two groups of rows."""
     if col not in df.columns or df.empty:
         return 'inconclusive', np.nan, np.nan, 0
+    if isinstance(target, str):                                     # name of a column (e.g. 'cov_target': nominal coverage of that N)
+        target = pd.to_numeric(df[target], errors='coerce')
     t = per_key(df.assign(**{col: lower_better(df[col], kind, target)}), col, group_col, key)
     if base not in t.columns or other not in t.columns:
         return 'inconclusive', np.nan, np.nan, 0
@@ -496,8 +506,11 @@ def plot_groups(frame, metrics, out_png, title):
             v = sub[m['col']].dropna()
             if len(v):
                 ax.hlines(v.mean(), i - 0.3, i + 0.3, color='k', lw=1.5, zorder=2)
-        if m.get('target') is not None:
-            ax.axhline(m['target'], ls='--', color='gray', lw=1)
+        tg = m.get('target')
+        if isinstance(tg, str):
+            tg = float(pd.to_numeric(frame[tg], errors='coerce').mean()) if tg in frame.columns else None
+        if tg is not None and np.isfinite(tg):
+            ax.axhline(tg, ls='--', color='gray', lw=1)
         ax.set_xticks(range(len(groups)))
         ax.set_xticklabels(groups, rotation=30, ha='right', fontsize=8)
         ax.grid(alpha=0.25)

@@ -237,6 +237,53 @@ def test_scenario_prefix_is_stripped_when_collecting():
         o = _h3(out, {'ic': 0.8})
         assert set(C.collect(C.study_dir(o, S.HYPS[3], _tag(o)))['scenario']) == {'ic'}
 
+# ---------------------------------------------------------------------------- scoring on the real synthetic-twin truth
+TRUTH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'data', '3d', 'synthetic', 'NC', 'truth_NC.pkl')
+
+
+@pytest.mark.skipif(not os.path.isfile(TRUTH), reason='synthetic twin truth (data/3d/synthetic/NC/truth_NC.pkl) not present')
+def test_ensemble_scores_on_the_real_twin_truth_match_theory():
+    """Ensembles built around the real truth sw field with KNOWN spread: the repo's ensemble_scores must give
+    coverage = 0.9 (N-1)/(N+1), spread/RMSE = 1/sqrt(1+1/N) for a calibrated ensemble, and flag narrow / wide / biased ones."""
+    import pickle
+    import plots_synthetic_helpers as H
+    sw = pickle.load(open(TRUTH, 'rb'))['sw']
+    y0 = sw[np.linspace(20, 360, 12).astype(int)]
+    rng = np.random.default_rng(0)
+    for N in (16, 32, 64):                                                  # truth is exchangeable with the members
+        e = y0[:, None, :] + 0.02 * rng.standard_normal((y0.shape[0], N + 1, y0.shape[1]))
+        s = H.ensemble_scores(e[:, 1:, :], e[:, 0, :]).mean()
+        assert abs(s['coverage'] - C.coverage_nominal(N)) < 0.02, (N, s['coverage'])
+        assert abs(s['spread_skill'] - 1 / np.sqrt(1 + 1 / N)) < 0.03, (N, s['spread_skill'])
+    mk = lambda sd, bias=0.0: (y0 + bias + 0.0)[:, None, :] + sd * rng.standard_normal((y0.shape[0], 32, y0.shape[1]))
+    err = 0.02 * rng.standard_normal(y0.shape)
+    narrow = H.ensemble_scores(mk(0.01) + err[:, None, :], y0).mean()
+    wide = H.ensemble_scores(mk(0.04) + err[:, None, :], y0).mean()
+    biased = H.ensemble_scores(mk(0.02, 0.03), y0).mean()
+    assert narrow['coverage'] < 0.65 and narrow['spread_skill'] < 0.6
+    assert wide['coverage'] > 0.95 and wide['spread_skill'] > 1.5
+    assert biased['coverage'] < 0.6 and biased['spread_skill'] < 0.8
+
+
+def test_coverage_nominal_and_collect_column():
+    assert np.allclose(C.coverage_nominal([16, 32, 64]), [0.794, 0.845, 0.872], atol=1e-3)
+    with tempfile.TemporaryDirectory() as out:
+        o = _h3(out, {'ic': 0.8})
+        df = C.collect(C.study_dir(o, S.HYPS[3], _tag(o)))
+        assert np.allclose(df['cov_target'], C.coverage_nominal(32))
+
+
+def test_coverage_closer_to_the_nominal_of_its_n_not_to_a_flat_0_9():
+    """0.86 (N=32, nominal 0.845) is closer to nominal than 0.80; with a flat 0.9 target the ordering would be the same,
+    but 0.95 vs 0.76 flips: distance to 0.845 is 0.105 vs 0.085."""
+    d = pd.DataFrame(dict(scenario='ic', seed=[1, 2, 3] * 2, g=['a'] * 3 + ['b'] * 3, nens=32,
+                          cov=[0.95, 0.95, 0.95, 0.76, 0.76, 0.76]))
+    d['cov_target'] = C.coverage_nominal(d['nens'])
+    res, m, _, _ = C.compare(d, 'cov', 'closer', 'g', 'a', 'b', 'cov_target')
+    assert res == 'better' and m < 0                                        # b (0.76) is closer to 0.845 than a (0.95)
+    flat, _, _, _ = C.compare(d, 'cov', 'closer', 'g', 'a', 'b', 0.9)
+    assert flat != 'better'                                                 # against a flat 0.9, a (0.95) would be the closer one
+
 # ---------------------------------------------------------------------------- H5
 def test_h5_candidate_and_loss_of_skill():
     with tempfile.TemporaryDirectory() as out:

@@ -8,7 +8,7 @@ Calibrated means:
 
 | What | Score | Target | File |
 |---|---|---|---|
-| States | `sw_all_coverage` (90 % band) | about 0.9 | `summary.csv` |
+| States | `sw_all_coverage` (5-95 % band) | 0.9 (N-1)/(N+1) for a perfect ensemble: N16 0.79, N32 0.85, N64 0.87 | `summary.csv` |
 | States | `sw_all_spread_skill` (spread / RMSE) | about 1 | `summary.csv` |
 | States | `sw_all_skill_vs_ol` (1 - RMSE / RMSE_ol) | > 0 | `summary.csv` |
 | Parameters | `mean_contraction` | clearly below 1 | `parameters_summary.csv` |
@@ -63,7 +63,7 @@ python run_study.py --prior-bias none --scenarios ic --nens 32 --seeds 1 2 3    
 Read `<sim-dir>/figures_nb8/NC/summary.csv`; the open-loop curves are in `<run>_metrics.png`.
 
 Gate:
-- Open-loop coverage far below 0.9 (for example about 0.02): the prior spread itself is too small. Fix the prior sigma first; no filter setting will help.
+- Open-loop coverage far below its nominal (for example about 0.02): the prior spread itself is too small. Fix the prior sigma first; no filter setting will help.
 - Open loop fine, DA coverage collapses: continue with sections 3 and 4.
 
 ---
@@ -126,7 +126,7 @@ print(m.groupby(['variant', 'da'])[cols].agg(['mean', 'std']).round(3).to_string
 ## 5. Decide
 
 Use the mean over the 3 seeds and compare differences with the seed-to-seed std and the noise floor of section 1. A setting is kept only if, against the baseline:
-- coverage and spread/RMSE move towards 0.9 and 1,
+- coverage and spread/RMSE move towards their targets (coverage: the nominal of your N, see the table at the top; spread/RMSE: 1),
 - `frac_truth_in_90` rises above 0 and `mean_contraction` falls clearly below 1,
 - `sw_all_skill_vs_ol` does not get worse.
 
@@ -195,4 +195,5 @@ python run_all_hypotheses.py --only 1 2 5 --dry-run  # several in turn
 - Failed runs are listed in the report, never dropped silently.
 - H4 only compares what `da_ert_synthetic.py` exposes: per layer group and one scalar. Material, uniform and water-table height are not exposed (a water-table initial condition needs new code), so they are not written.
 - Not written yet: H6 (data information) and later. Add a class in `hyp_specs.py`, register it in `HYPS`, copy the three one-line scripts.
+- Coverage targets depend on N (`cov_target` column, dashed lines in the figures): a perfect ensemble of N members covers 0.9 (N-1)/(N+1) with its 5-95 % band, not 0.9. Checked by scoring ensembles of known spread built around the real truth in `data/3d/synthetic/NC/truth_NC.pkl` (coverage within 0.02 of theory for N = 16, 32, 64; narrow, wide and biased ensembles are flagged).
 - Tests: `pytest tests/test_hyp_framework.py` (no CATHY needed; scored studies are faked).

@@ -21,11 +21,11 @@ import hyp_common as C
 
 THRESH = dict(
     prior_tol_sigma=0.2,                 # H1: |offset of the sampled prior mean| in prior sigmas (prior_bias_check --tol)
-    ol_coverage_min=0.7,                 # H1: open-loop 90 % coverage at least this (target 0.9)
+    ol_coverage_min=0.7,                 # H1: open-loop 90 % coverage at least this (a perfect ensemble gives 0.9 (N-1)/(N+1))
     ol_spread_skill=(0.5, 2.0),          # H1: open-loop spread / RMSE inside this range (target 1)
     min_coverage_effect=0.05,            # H3, H5: a coverage change smaller than this is never called a finding
 )
-COVERAGE_TARGET, SPREAD_SKILL_TARGET = 0.9, 1.0
+SPREAD_SKILL_TARGET = 1.0                           # coverage target: 0.9 (N-1)/(N+1) per N, column 'cov_target' (hyp_common.coverage_nominal)
 SW = 'sw_all_'
 
 
@@ -58,7 +58,7 @@ class H1(C.Hyp):
     id, slug = 1, 'prior_centred'
     title = 'Unbiased prior centred, open loop calibrated'
     question = ("With --prior-bias none, is the sampled prior centred on the truth (static check), and does the "
-                "open-loop ensemble cover the truth (coverage near 0.9, spread/RMSE near 1)?")
+                "open-loop ensemble cover the truth (coverage near its nominal 0.9 (N-1)/(N+1), spread/RMSE near 1)?")
     default_scenarios = ['ic']
 
     def variants(self, o):
@@ -99,6 +99,7 @@ class H1(C.Hyp):
                         '(summary.csv has no open-loop calibration columns: rerun run_hyp1.py, finished runs are only re-scored)')
         ol = df.drop_duplicates(['scenario', 'seed'])               # one open loop per scenario and seed
         cov, ss, n = ol[need[0]].mean(), ol[need[1]].mean(), ol['seed'].nunique()
+        nom = float(ol['cov_target'].mean()) if 'cov_target' in ol.columns else 0.9
         lo, hi = THRESH['ol_spread_skill']
         ok = cov >= THRESH['ol_coverage_min'] and lo <= ss <= hi
         why = []
@@ -110,7 +111,7 @@ class H1(C.Hyp):
             why.append(f"spread/RMSE {ss:.3f} > {hi} (too wide)")
         note = '' if n >= C.MIN_SEEDS else f" (indicative: {n} < {C.MIN_SEEDS} seeds)"
         return item('open-loop calibration', ('PASS' if ok else 'FAIL') + note,
-                    f"coverage {cov:.3f} (target 0.9), spread/RMSE {ss:.3f} (target 1), n seeds {n}" + ('' if ok else '; ' + '; '.join(why)))
+                    f"coverage {cov:.3f} (nominal for this N: {nom:.3f}), spread/RMSE {ss:.3f} (target 1), n seeds {n}" + ('' if ok else '; ' + '; '.join(why)))
 
     def verdict(self, df, o, rdir):
         s, d = self._static(rdir), self._dynamic(df)
@@ -131,11 +132,11 @@ class H1(C.Hyp):
         out = []
         if len(df):
             ol = df.drop_duplicates(['scenario', 'seed']).assign(group='open loop')
-            out.append(C.plot_groups(ol, [dict(col=SW + 'coverage_ol', label='open-loop 90 % coverage', target=COVERAGE_TARGET),
+            out.append(C.plot_groups(ol, [dict(col=SW + 'coverage_ol', label='open-loop 90 % coverage', target='cov_target'),
                                           dict(col=SW + 'spread_skill_ol', label='open-loop spread / RMSE', target=SPREAD_SKILL_TARGET),
                                           dict(col=SW + 'rmse_ol', label='open-loop RMSE sw', target=None)],
                                      os.path.join(rdir, 'plot_open_loop_calibration.png'), 'H1 open loop, unbiased prior'))
-            out.append(C.plot_groups(df.assign(group=df['da']), [dict(col=SW + 'coverage', label='DA 90 % coverage', target=COVERAGE_TARGET),
+            out.append(C.plot_groups(df.assign(group=df['da']), [dict(col=SW + 'coverage', label='DA 90 % coverage', target='cov_target'),
                                                                 dict(col=SW + 'spread_skill', label='DA spread / RMSE', target=SPREAD_SKILL_TARGET),
                                                                 dict(col=SW + 'skill_vs_ol', label='skill vs open loop', target=0.0)],
                                      os.path.join(rdir, 'plot_da_calibration.png'), 'H1 DA runs, unbiased prior'))
@@ -173,7 +174,7 @@ class H1(C.Hyp):
 # -----------------------------------------------------------------------------
 H2_METRICS = [  # column, kind, target, label
     (SW + 'crps', 'lower', None, 'CRPS sw (primary)'),
-    (SW + 'coverage', 'closer', COVERAGE_TARGET, '90 % coverage'),
+    (SW + 'coverage', 'closer', 'cov_target', '90 % coverage'),
     (SW + 'spread_skill', 'closer', SPREAD_SKILL_TARGET, 'spread / RMSE'),
     (SW + 'skill_vs_ol', 'higher', None, 'skill vs open loop'),
     ('frac_truth_in_90', 'higher', None, 'parameters: truth in 90 % range'),
@@ -220,7 +221,7 @@ class H2(C.Hyp):
 # -----------------------------------------------------------------------------
 LADDER = ['ic', 'ic_Ks_upd', 'ic_VGP_Ks_upd', 'full_upd']
 H3_METRICS = [
-    (SW + 'coverage', 'closer', COVERAGE_TARGET, '90 % coverage (primary)'),
+    (SW + 'coverage', 'closer', 'cov_target', '90 % coverage (primary)'),
     (SW + 'spread_skill', 'closer', SPREAD_SKILL_TARGET, 'spread / RMSE'),
     (SW + 'crps', 'lower', None, 'CRPS sw'),
     (SW + 'skill_vs_ol', 'higher', None, 'skill vs open loop'),
@@ -248,7 +249,7 @@ class H3(C.Hyp):
             hit = None
             for prev, cur in zip(order[:-1], order[1:]):
                 dd = d[d['scenario'].isin([prev, cur])]
-                res, _, _, n = C.compare(dd, SW + 'coverage', 'closer', 'scenario', prev, cur, COVERAGE_TARGET, key=('seed',),
+                res, _, _, n = C.compare(dd, SW + 'coverage', 'closer', 'scenario', prev, cur, 'cov_target', key=('seed',),
                                           min_effect=THRESH['min_coverage_effect'])
                 parts = []
                 for col, _, _, lab in H3_METRICS:
@@ -280,8 +281,8 @@ class H3(C.Hyp):
 # -----------------------------------------------------------------------------
 # H4: initial-condition prior representation
 # -----------------------------------------------------------------------------
-H4_OL = [(SW + 'rmse_ol', 'lower', None, 'open-loop RMSE sw'), (SW + 'coverage_ol', 'closer', COVERAGE_TARGET, 'open-loop coverage')]
-H4_DA = [(SW + 'crps', 'lower', None, 'CRPS sw (primary)'), (SW + 'coverage', 'closer', COVERAGE_TARGET, '90 % coverage'),
+H4_OL = [(SW + 'rmse_ol', 'lower', None, 'open-loop RMSE sw'), (SW + 'coverage_ol', 'closer', 'cov_target', 'open-loop coverage')]
+H4_DA = [(SW + 'crps', 'lower', None, 'CRPS sw (primary)'), (SW + 'coverage', 'closer', 'cov_target', '90 % coverage'),
          (SW + 'skill_vs_ol', 'higher', None, 'skill vs open loop')]
 
 
@@ -334,7 +335,7 @@ class H4(C.Hyp):
 # H5: remedies of the collapse
 # -----------------------------------------------------------------------------
 H5_METRICS = [
-    (SW + 'coverage', 'closer', COVERAGE_TARGET, '90 % coverage (primary)'),
+    (SW + 'coverage', 'closer', 'cov_target', '90 % coverage (primary)'),
     (SW + 'spread_skill', 'closer', SPREAD_SKILL_TARGET, 'spread / RMSE'),
     ('frac_truth_in_90', 'higher', None, 'parameters: truth in 90 % range'),
     ('mean_contraction', 'lower', None, 'parameters: contraction'),
