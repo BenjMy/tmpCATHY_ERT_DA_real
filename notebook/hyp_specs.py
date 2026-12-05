@@ -21,8 +21,11 @@ import hyp_common as C
 
 THRESH = dict(
     prior_tol_sigma=0.2,                 # H1: |offset of the sampled prior mean| in prior sigmas (prior_bias_check --tol)
-    ol_coverage_min=0.7,                 # H1: open-loop 90 % coverage at least this (a perfect ensemble gives 0.9 (N-1)/(N+1))
-    ol_spread_skill=(0.5, 2.0),          # H1: open-loop spread / RMSE inside this range (target 1)
+    # H1 open loop. The twin truth is the CENTRE of the unbiased prior, not a draw from it: the error of the ensemble mean
+    # is then only the sampling noise sigma/sqrt(N), so a healthy unbiased open loop has spread/RMSE ~ sqrt(N) (N=16: 4, measured
+    # 3.76) and coverage ABOVE its nominal. Too wide is therefore not a failure; too narrow or biased is.
+    ol_coverage_tol=0.05,                # coverage may be at most this far below its nominal 0.9 (N-1)/(N+1)
+    ol_spread_skill_frac=0.5,            # spread/RMSE must be at least this fraction of sqrt(N)
     min_coverage_effect=0.05,            # H3, H5: a coverage change smaller than this is never called a finding
 )
 SPREAD_SKILL_TARGET = 1.0                           # coverage target: 0.9 (N-1)/(N+1) per N, column 'cov_target' (hyp_common.coverage_nominal)
@@ -58,7 +61,7 @@ class H1(C.Hyp):
     id, slug = 1, 'prior_centred'
     title = 'Unbiased prior centred, open loop calibrated'
     question = ("With --prior-bias none, is the sampled prior centred on the truth (static check), and does the "
-                "open-loop ensemble cover the truth (coverage near its nominal 0.9 (N-1)/(N+1), spread/RMSE near 1)?")
+                "open-loop ensemble cover it (coverage at least its nominal 0.9 (N-1)/(N+1), spread/RMSE about sqrt(N))?")
     default_scenarios = ['ic']
 
     def variants(self, o):
@@ -100,18 +103,18 @@ class H1(C.Hyp):
         ol = df.drop_duplicates(['scenario', 'seed'])               # one open loop per scenario and seed
         cov, ss, n = ol[need[0]].mean(), ol[need[1]].mean(), ol['seed'].nunique()
         nom = float(ol['cov_target'].mean()) if 'cov_target' in ol.columns else 0.9
-        lo, hi = THRESH['ol_spread_skill']
-        ok = cov >= THRESH['ol_coverage_min'] and lo <= ss <= hi
+        N = float(ol['nens'].mean()) if 'nens' in ol.columns else np.nan
+        exp_ss = float(np.sqrt(N)) if np.isfinite(N) else np.nan     # truth = prior centre: only the sampling noise of the mean is left
+        lo_ss = THRESH['ol_spread_skill_frac'] * exp_ss
         why = []
-        if cov < THRESH['ol_coverage_min']:
-            why.append(f"coverage {cov:.3f} < {THRESH['ol_coverage_min']} (ensemble too narrow)")
-        if ss < lo:
-            why.append(f"spread/RMSE {ss:.3f} < {lo} (too narrow)")
-        if ss > hi:
-            why.append(f"spread/RMSE {ss:.3f} > {hi} (too wide)")
+        if cov < nom - THRESH['ol_coverage_tol']:
+            why.append(f"coverage {cov:.3f} < nominal {nom:.3f} - {THRESH['ol_coverage_tol']} (truth not covered: too narrow or biased)")
+        if np.isfinite(lo_ss) and ss < lo_ss:
+            why.append(f"spread/RMSE {ss:.3f} < {lo_ss:.2f} = {THRESH['ol_spread_skill_frac']} sqrt(N) (error of the mean above sampling noise: too narrow or biased)")
         note = '' if n >= C.MIN_SEEDS else f" (indicative: {n} < {C.MIN_SEEDS} seeds)"
-        return item('open-loop calibration', ('PASS' if ok else 'FAIL') + note,
-                    f"coverage {cov:.3f} (nominal for this N: {nom:.3f}), spread/RMSE {ss:.3f} (target 1), n seeds {n}" + ('' if ok else '; ' + '; '.join(why)))
+        return item('open-loop calibration', ('PASS' if not why else 'FAIL') + note,
+                    f"coverage {cov:.3f} (nominal {nom:.3f}; above it is expected: truth = prior centre), "
+                    f"spread/RMSE {ss:.3f} (expected about sqrt(N) = {exp_ss:.2f}), n seeds {n}" + ('' if not why else '; ' + '; '.join(why)))
 
     def verdict(self, df, o, rdir):
         s, d = self._static(rdir), self._dynamic(df)

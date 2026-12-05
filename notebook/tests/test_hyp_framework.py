@@ -324,8 +324,15 @@ def _h1(out, bias_sigma, cov_ol, ss_ol, seeds=(1, 2, 3)):
 
 def test_h1_pass():
     with tempfile.TemporaryDirectory() as out:
-        res = C.do_summarise(S.HYPS[1], _h1(out, [-0.02, -0.02, 0.01], 0.88, 1.1))
+        res = C.do_summarise(S.HYPS[1], _h1(out, [-0.02, -0.02, 0.01], 0.97, 5.4))      # N=32: sqrt(N)=5.66; truth = prior centre
         assert res['overall'].startswith('PASS')
+
+
+def test_h1_a_wide_open_loop_is_not_a_failure_but_a_narrow_one_is():
+    """Real result (N16, 5 surveys): coverage 0.953, spread/RMSE 3.76 ~ sqrt(16): healthy for a prior centred on the truth."""
+    with tempfile.TemporaryDirectory() as out:
+        o = _h1(out, [0.0, 0.0, 0.0], 0.953, 12.0)                         # far wider than sqrt(N): fine
+        assert C.do_summarise(S.HYPS[1], o)['overall'].startswith('PASS')
 
 
 def test_h1_fails_on_narrow_open_loop_and_names_why():

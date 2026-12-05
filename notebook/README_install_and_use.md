@@ -68,7 +68,7 @@ All hypotheses (H1 prior centred, H2 EnKF vs PF, H3 scenario ladder, H4 initial-
 
 ## 5. Cost
 
-Run time scales with the number of cores. The registry shows about 5-10 minutes per N16-N32 run with 10 surveys on the workstation; on a 2-core machine expect several times that (see `--dry-run` for the estimate from the registry, which reflects your workstation). Run long studies in a terminal multiplexer (`tmux`) or batch job, not in an interactive session that may close.
+Run time scales with the number of cores. Measured on a 2-core container (N16, first 5 surveys, one seed): 29 min (EnKF), 33 min (PF), 31 min (open loop), so the quick H1 study (3 runs) took about 1 h 35. The registry shows about 5-10 minutes per N16-N32 run with 10 surveys on the workstation; `--dry-run` estimates from the registry, so it reflects your workstation, not a small machine. Run long studies in `tmux` or a batch job, not in an interactive session that may close.
 
 ## Troubleshooting
 

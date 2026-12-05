@@ -9,7 +9,8 @@ Calibrated means:
 | What | Score | Target | File |
 |---|---|---|---|
 | States | `sw_all_coverage` (5-95 % band) | 0.9 (N-1)/(N+1) for a perfect ensemble: N16 0.79, N32 0.85, N64 0.87 | `summary.csv` |
-| States | `sw_all_spread_skill` (spread / RMSE) | about 1 | `summary.csv` |
+| States, DA runs | `sw_all_spread_skill` (spread / RMSE) | about 1 | `summary.csv` |
+| States, open loop (`*_ol`) | `sw_all_coverage_ol`, `sw_all_spread_skill_ol` | coverage at or above its nominal; spread/RMSE about sqrt(N) (the truth is the prior centre, not a draw: only the sampling noise of the ensemble mean is left; measured N16: 0.953 and 3.76 vs 4.0) | `summary.csv` |
 | States | `sw_all_skill_vs_ol` (1 - RMSE / RMSE_ol) | > 0 | `summary.csv` |
 | Parameters | `mean_contraction` | clearly below 1 | `parameters_summary.csv` |
 | Parameters | `frac_truth_in_90` | clearly above 0 | `parameters_summary.csv` |
