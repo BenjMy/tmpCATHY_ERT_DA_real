@@ -169,6 +169,10 @@ def summarize_run(sc_da, sc_ol=None, t_from_h=None, t_h=None):
         ol = align_on_time(sc_ol, t_da)['rmse'].to_numpy()[sel]
         row['rmse_ol'] = float(np.nanmean(ol)) if np.isfinite(ol).any() else np.nan
         row['skill_vs_ol'] = 1.0 - row['rmse'] / row['rmse_ol'] if row['rmse_ol'] > 0 else np.nan
+        ol_all = align_on_time(sc_ol, t_da)                  # calibration of the open loop itself (hypotheses H1)
+        for k in ('coverage', 'spread_skill', 'crps'):
+            v = ol_all[k].to_numpy()[sel]
+            row[f'{k}_ol'] = float(np.nanmean(v)) if np.isfinite(v).any() else np.nan
     return row
 
 

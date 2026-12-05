@@ -1,0 +1,257 @@
+# Tests of the hypothesis framework (hyp_common.py, hyp_specs.py, run_hyp<N>.py ...). No CATHY / pyCATHY needed:
+# scored studies are faked (summary.csv + parameters_summary.csv in the folders the framework reads).
+#   pytest notebook/tests/test_hyp_framework.py     or     python notebook/tests/test_hyp_framework.py
+import json
+import os
+import sys
+import tempfile
+
+import numpy as np
+import pandas as pd
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ.setdefault('MPLBACKEND', 'Agg')
+
+import hyp_common as C  # noqa: E402
+import hyp_specs as S  # noqa: E402
+
+
+def _opts(out, **kw):
+    a = C.build_parser('t', 'summarise').parse_args(['--out-root', out] + sum(([f'--{k}', str(v)] for k, v in kw.items()), []))
+    return C.make_opts(a)
+
+
+def _write_variant(sdir, variant, rows, prows=None, case='NC'):
+    d = os.path.join(sdir, variant, 'figures_nb8', case)
+    os.makedirs(d)
+    pd.DataFrame(rows).to_csv(os.path.join(d, 'summary.csv'), index=False)
+    if prows is not None:
+        pd.DataFrame(prows).to_csv(os.path.join(d, 'parameters_summary.csv'), index=False)
+
+
+def _row(scenario, da, seed, nens=32, **vals):
+    base = {'sw_all_crps': 0.05, 'sw_all_coverage': 0.5, 'sw_all_spread_skill': 0.5, 'sw_all_skill_vs_ol': 0.5,
+            'sw_all_rmse': 0.05, 'sw_all_rmse_ol': 0.1, 'sw_all_coverage_ol': 0.9, 'sw_all_spread_skill_ol': 1.0}
+    base.update(vals)
+    return dict(run=f'SYN_NC_{scenario}_{da}_N{nens}_s{seed}_unbiased_n10', scenario=scenario, da=da, nens=nens, seed=seed,
+                n_par=3, **base)
+
+
+def _prow(row, **kw):
+    p = dict(run=row['run'], mean_contraction=0.9, frac_truth_in_90=0.1, mean_abs_z_final=3.0, mean_rel_err_final=1.0)
+    p.update(kw)
+    return p
+
+
+def _tag(o):
+    return C.study_tag(o)
+
+
+# ---------------------------------------------------------------------------- decision rule
+def test_decide_needs_seeds_same_sign_and_effect_above_spread():
+    assert C.decide([-0.1, -0.12, -0.11])[0] == 'better'
+    assert C.decide([0.1, 0.12, 0.11])[0] == 'worse'
+    assert C.decide([-0.1, 0.12, -0.11])[0] == 'inconclusive'          # mixed signs
+    assert C.decide([-0.1, -0.12])[0] == 'inconclusive'                # 2 seeds < MIN_SEEDS
+    assert C.decide([-0.01, -0.5, -0.02])[0] == 'inconclusive'         # mean within the seed spread
+    assert C.decide([])[0] == 'inconclusive'
+
+
+def test_lower_better_kinds():
+    s = pd.Series([0.8, 0.95])
+    assert list(C.lower_better(s, 'lower')) == [0.8, 0.95]
+    assert list(C.lower_better(s, 'higher')) == [-0.8, -0.95]
+    assert np.allclose(C.lower_better(s, 'closer', 0.9), [0.1, 0.05])
+
+
+# ---------------------------------------------------------------------------- options / paths
+def test_study_tag_and_presets():
+    o = C.make_opts(C.build_parser('t', 'run').parse_args(['--out-root', '/x']))
+    assert (o.nens, o.n_times, o.seeds, C.study_tag(o)) == (32, 10, [1, 2, 3], 'N32_n10')
+    o = C.make_opts(C.build_parser('t', 'run').parse_args(['--preset', 'quick', '--out-root', '/x']))
+    assert (o.nens, o.n_times, o.seeds) == (16, 5, [1])
+    o = C.make_opts(C.build_parser('t', 'run').parse_args(['--preset', 'full', '--nens', '64', '--out-root', '/x']))
+    assert C.study_tag(o) == 'N64_full' and o.explicit
+    with pytest.raises(AssertionError):
+        C.make_opts(C.build_parser('t', 'run').parse_args(['--nens', '1', '--out-root', '/x']))
+
+
+# ---------------------------------------------------------------------------- planning (names agree with run_study.py)
+def test_plan_names_and_dry_run_runs_nothing(capsys):
+    with tempfile.TemporaryDirectory() as out:
+        o = C.make_opts(C.build_parser('t', 'run').parse_args(['--out-root', out, '--dry-run', '--skip-preflight']))
+        h = S.HYPS[5]
+        assert C.do_run(h, o) == 0
+        txt = capsys.readouterr().out
+        assert 'SYN_NC_ic_Ks_upd_enkf_N32_s1_unbiased_n10' in txt and 'SYN_NC_ic_Ks_upd_enkf_N64_s3_unbiased_n10' in txt
+        assert 'skipped (settings not verified' in txt and 'resample05' in txt
+        assert "'--inflation 1.3'" in txt                                   # --extra quoted in the printed command
+        assert os.listdir(out) == []                                        # a dry run creates nothing
+
+
+def test_unverified_variant_runs_only_when_asked(capsys):
+    with tempfile.TemporaryDirectory() as out:
+        o = C.make_opts(C.build_parser('t', 'run').parse_args(['--out-root', out, '--dry-run', '--include-unverified']))
+        C.do_run(S.HYPS[5], o)
+        assert '--pf-resample-threshold 0.5' in capsys.readouterr().out
+
+
+def test_every_variant_has_its_own_folder_and_argv_is_valid():
+    import run_study as RS
+    o = C.make_opts(C.build_parser('t', 'run').parse_args(['--out-root', '/tmp/x']))
+    for h in S.HYPS.values():
+        names = [v.name for v in h.variants(o)]
+        assert len(names) == len(set(names))
+        for v in h.variants(o):
+            RS.parse_args(C.study_argv(o, v, f'/tmp/x/{v.name}'))           # argparse of run_study accepts it
+
+
+# ---------------------------------------------------------------------------- H2
+def _h2_study(out, pf_crps, seeds=(1, 2, 3)):
+    o = _opts(out)
+    sdir = C.study_dir(o, S.HYPS[2], _tag(o))
+    rows = [_row('ic_Ks_upd', da, s, sw_all_crps=(0.05 if da == 'enkf' else pf_crps[i]), sw_all_coverage=(0.1 if da == 'enkf' else 0.6))
+            for da in ('enkf', 'pf') for i, s in enumerate(seeds)]
+    _write_variant(sdir, 'algo', rows, [_prow(r) for r in rows])
+    C.write_json(os.path.join(C.hyp_dir(o, S.HYPS[2]), 'latest.json'), dict(study=_tag(o)))
+    return o
+
+
+def test_h2_picks_pf_when_better_in_every_seed(capsys):
+    with tempfile.TemporaryDirectory() as out:
+        o = _h2_study(out, [0.03, 0.031, 0.029])
+        res = C.do_summarise(S.HYPS[2], o)
+        assert 'pf' in res['overall'] and 'CRPS' in res['overall']
+        cov = [i for i in res['items'] if '90 % coverage' in i['item']][0]
+        assert cov['verdict'] == 'pf'
+        rdir = os.path.join(C.study_dir(o, S.HYPS[2], _tag(o)), 'report')
+        for f in ('report.md', 'verdict.json', 'summary_table.csv'):
+            assert os.path.isfile(os.path.join(rdir, f))
+
+
+def test_h2_inconclusive_with_two_seeds():
+    with tempfile.TemporaryDirectory() as out:
+        o = _h2_study(out, [0.03, 0.031], seeds=(1, 2))
+        assert 'INCONCLUSIVE' in C.do_summarise(S.HYPS[2], o)['overall']
+
+
+def test_plot_writes_png():
+    with tempfile.TemporaryDirectory() as out:
+        o = _h2_study(out, [0.03, 0.031, 0.029])
+        paths = C.do_plot(S.HYPS[2], o)
+        assert paths and all(os.path.getsize(p) > 1000 for p in paths)
+
+
+def test_summarise_without_study_says_what_to_run():
+    with tempfile.TemporaryDirectory() as out:
+        with pytest.raises(SystemExit) as e:
+            C.do_summarise(S.HYPS[2], _opts(out))
+        assert 'run_hyp2.py' in str(e.value)
+
+
+def test_latest_study_is_used_when_no_flag_and_flags_select_another():
+    with tempfile.TemporaryDirectory() as out:
+        o = _h2_study(out, [0.03, 0.031, 0.029])                           # N32_n10 is the "latest"
+        o_plain = C.make_opts(C.build_parser('t', 'summarise').parse_args(['--out-root', out]))
+        assert C.resolve_study(SimpleNs(o_plain), S.HYPS[2]) == 'N32_n10'
+        o64 = C.make_opts(C.build_parser('t', 'summarise').parse_args(['--out-root', out, '--nens', '64']))
+        assert C.resolve_study(o64, S.HYPS[2]) == 'N64_n10'
+
+
+def SimpleNs(o):                                                           # explicit False when no study flag was given
+    assert not o.explicit
+    return o
+
+
+# ---------------------------------------------------------------------------- H5
+def test_h5_candidate_and_loss_of_skill():
+    with tempfile.TemporaryDirectory() as out:
+        o = _opts(out)
+        h = S.HYPS[5]
+        sdir = C.study_dir(o, h, _tag(o))
+        for var, cov, skill in (('baseline', 0.05, 0.6), ('infl13', 0.5, 0.62), ('jitter', 0.5, 0.2)):
+            da = 'pf' if var == 'jitter' else 'enkf'
+            rows = [_row('ic_Ks_upd', da, s, sw_all_coverage=cov + 0.01 * s, sw_all_skill_vs_ol=skill) for s in (1, 2, 3)]
+            _write_variant(sdir, var, rows, [_prow(r) for r in rows])
+        # baseline pf rows so that the jitter comparison has a pair
+        pf = [_row('ic_Ks_upd', 'pf', s, sw_all_coverage=0.05 + 0.01 * s, sw_all_skill_vs_ol=0.6) for s in (1, 2, 3)]
+        d = os.path.join(sdir, 'baseline', 'figures_nb8', 'NC')
+        old = pd.read_csv(os.path.join(d, 'summary.csv'))
+        pd.concat([old, pd.DataFrame(pf)]).to_csv(os.path.join(d, 'summary.csv'), index=False)
+        C.write_json(os.path.join(C.hyp_dir(o, h), 'latest.json'), dict(study=_tag(o)))
+        res = C.do_summarise(h, o)
+        by = {i['item']: i['verdict'] for i in res['items']}
+        assert by['infl13 (enkf)'] == 'BETTER'
+        assert by['jitter (pf)'].startswith('BETTER') and 'loses skill' in by['jitter (pf)']
+        assert 'infl13 (enkf)' in res['overall'] and 'jitter' not in res['overall']      # a variant that loses skill is no candidate
+
+
+# ---------------------------------------------------------------------------- H1
+def _h1(out, bias_sigma, cov_ol, ss_ol, seeds=(1, 2, 3)):
+    o = _opts(out)
+    h = S.HYPS[1]
+    sdir = C.study_dir(o, h, _tag(o))
+    rows = [_row('ic', da, s, sw_all_coverage_ol=cov_ol, sw_all_spread_skill_ol=ss_ol) for da in ('enkf', 'pf') for s in seeds]
+    _write_variant(sdir, 'unbiased', rows)
+    rdir = os.path.join(sdir, 'report')
+    os.makedirs(rdir)
+    pd.DataFrame(dict(param=['Ks', 'Ks', 'ic'], group=[0, 0, 0], scenario=['ic_Ks_upd', 'full_upd', 'ic'],
+                      bias_sigma=bias_sigma)).to_csv(os.path.join(rdir, 'prior_bias.csv'), index=False)
+    C.write_json(os.path.join(C.hyp_dir(o, h), 'latest.json'), dict(study=_tag(o)))
+    return o
+
+
+def test_h1_pass():
+    with tempfile.TemporaryDirectory() as out:
+        res = C.do_summarise(S.HYPS[1], _h1(out, [-0.02, -0.02, 0.01], 0.88, 1.1))
+        assert res['overall'].startswith('PASS')
+
+
+def test_h1_fails_on_narrow_open_loop_and_names_why():
+    with tempfile.TemporaryDirectory() as out:
+        res = C.do_summarise(S.HYPS[1], _h1(out, [-0.02, -0.02, 0.01], 0.02, 0.02))
+        assert res['overall'].startswith('FAIL') and 'open-loop calibration' in res['overall']
+        d = [i for i in res['items'] if i['item'] == 'open-loop calibration'][0]['detail']
+        assert 'too narrow' in d
+
+
+def test_h1_fails_on_off_centre_prior_and_flags_few_seeds():
+    with tempfile.TemporaryDirectory() as out:
+        res = C.do_summarise(S.HYPS[1], _h1(out, [0.5, 0.0, 0.0], 0.9, 1.0, seeds=(1,)))
+        by = {i['item']: i['verdict'] for i in res['items']}
+        assert by['static prior check'] == 'FAIL' and 'indicative' in by['open-loop calibration']
+
+
+def test_h1_old_summary_without_open_loop_columns_is_inconclusive_not_a_crash():
+    with tempfile.TemporaryDirectory() as out:
+        o = _h1(out, [0, 0, 0], 0.9, 1.0)
+        p = os.path.join(C.study_dir(o, S.HYPS[1], _tag(o)), 'unbiased', 'figures_nb8', 'NC', 'summary.csv')
+        pd.read_csv(p).drop(columns=['sw_all_coverage_ol', 'sw_all_spread_skill_ol']).to_csv(p, index=False)
+        res = C.do_summarise(S.HYPS[1], o)
+        assert 'INCONCLUSIVE' in res['overall']
+
+
+# ---------------------------------------------------------------------------- failures are reported
+def test_failed_runs_from_status_are_in_the_report():
+    with tempfile.TemporaryDirectory() as out:
+        o = _h2_study(out, [0.03, 0.031, 0.029])
+        sdir = C.study_dir(o, S.HYPS[2], _tag(o))
+        C.write_json(os.path.join(sdir, 'status.json'),
+                     {'algo': dict(rc=1, failed=[dict(run='SYN_NC_ic_Ks_upd_pf_N32_s9_unbiased_n10', reason='rc=1, status=failed: boom')])})
+        res = C.do_summarise(S.HYPS[2], o)
+        assert res['failures'] and 'boom' in res['failures'][0]['reason']
+        assert 'boom' in open(os.path.join(sdir, 'report', 'report.md')).read()
+
+
+# ---------------------------------------------------------------------------- the summarise helper columns
+def test_summarize_run_adds_open_loop_calibration():
+    import plots_synthetic_helpers as H
+    t = np.arange(4) * 24.0
+    sc = lambda cov: pd.DataFrame(dict(rmse=0.05, bias=0.0, spread_skill=1.0, coverage=cov, crps=0.1), index=pd.Index(t))
+    r = H.summarize_run(sc(0.5), sc(0.8), 0.0, t)
+    assert np.isclose(r['coverage_ol'], 0.8) and np.isclose(r['spread_skill_ol'], 1.0) and np.isclose(r['coverage'], 0.5)
+
+
+if __name__ == '__main__':
+    sys.exit(pytest.main([__file__, '-q']))

@@ -160,3 +160,36 @@ Stop at the first rung where calibration breaks: that parameter group is the cau
 - ES-MDA states are the posterior forward run: scores are not like for like with EnKF/PF (`states_kind` in `summary.csv`).
 - A run that did not finish is skipped by the scoring and reported; check `python run_registry.py list --status failed`.
 - Work in the env that imports the patched pyCATHY (`(pg)` vs `(base)`); the SciPy/NumPy version warning is harmless in `prior_bias_check.py` but may not be elsewhere.
+
+---
+
+## Hypothesis scripts (automate sections 1 to 4)
+
+One script triple per hypothesis, each independent. No path is ever needed: results go to `<simulations>_hyp/` (from `data_path.toml`), and `summarise` / `plot` read the last study.
+
+| Hyp | Question | Run | Read | Plot |
+|---|---|---|---|---|
+| H1 | Unbiased prior centred? Open loop calibrated? | `run_hyp1.py` | `summarise_hyp1.py` | `plot_hyp1.py` |
+| H2 | EnKF vs PF | `run_hyp2.py` | `summarise_hyp2.py` | `plot_hyp2.py` |
+| H5 | Collapse remedies (N x2, EnKF inflation, PF jitter) | `run_hyp5.py` | `summarise_hyp5.py` | `plot_hyp5.py` |
+
+```bash
+python run_all_hypotheses.py --list                  # hypotheses, variants
+python run_hyp2.py --dry-run                         # run names, finished or not, estimated minutes; creates nothing
+python run_hyp1.py --preset quick                    # first look: N16, 5 surveys, seed 1 (indicative only)
+python run_hyp2.py                                   # standard: N32, 10 surveys, seeds 1 2 3
+python run_hyp2.py --preset full --nens 64           # all surveys, N64
+python run_hyp2.py --seeds 1 2 3 4 5                 # finished seeds are skipped
+python summarise_hyp2.py                             # verdict + mean +- std per group; writes report.md, verdict.json, summary_table.csv
+python plot_hyp2.py                                  # figures (one point per seed, bar = mean, dashed = target)
+python summarise_hyp2.py --nens 64 --full            # another study than the last one (tag N64_full)
+python run_all_hypotheses.py --only 1 2 5 --dry-run  # several in turn
+```
+
+- `--stage runs` = simulations and scoring only, `--stage report` = summarise and plot only (no simulation).
+- A study is `N<nens>_n<surveys>` (or `_full`); another N or number of surveys never mixes with an earlier one.
+- Verdicts use the per-seed difference: BETTER / WORSE only with >= 3 seeds, the same sign in every seed and a mean larger than the seed-to-seed std; otherwise INCONCLUSIVE. Thresholds of H1 are in `THRESH` (`hyp_specs.py`).
+- The H5 variant `resample05` (PF resample threshold) is skipped unless `--include-unverified` (see todo.md 5.2).
+- Failed runs are listed in the report, never dropped silently.
+- Not written yet: H3 scenarios, H4 initial condition (layer / material / scalar / uniform / water-table height), H6 and later. Add a class in `hyp_specs.py`, register it in `HYPS`, copy the three one-line scripts.
+- Tests: `pytest tests/test_hyp_framework.py` (no CATHY needed; scored studies are faked).
