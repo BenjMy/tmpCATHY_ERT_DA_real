@@ -333,6 +333,7 @@ def collect(sdir):
                 continue
             s = pd.read_csv(sp)
             s['variant'], s['case'] = os.path.basename(vdir), os.path.basename(fig)
+            s['scenario'] = s['scenario'].astype(str).str.replace(r'^(NC|HC|LC)_', '', regex=True)   # 'NC_ic_Ks_upd' -> 'ic_Ks_upd'
             pp = os.path.join(fig, 'parameters_summary.csv')
             if os.path.isfile(pp):
                 p = pd.read_csv(pp)
@@ -358,9 +359,10 @@ def per_key(df, col, group_col, key=('scenario', 'seed')):
     return df.groupby(list(key) + [group_col])[col].mean().unstack(group_col)
 
 
-def decide(diffs, min_seeds=MIN_SEEDS):
+def decide(diffs, min_seeds=MIN_SEEDS, min_effect=0.0):
     """diffs = per-seed (other - base) of a metric where lower is better. -> (verdict, mean, std, n).
-    verdict: 'better' / 'worse' / 'inconclusive' (too few seeds, mixed signs, or mean within the seed spread)."""
+    verdict: 'better' / 'worse' / 'inconclusive' (too few seeds, mixed signs, mean within the seed spread, or
+    |mean| below min_effect: a consistent but negligible difference is not a finding)."""
     d = pd.Series(diffs).dropna().to_numpy(float)
     n = len(d)
     if n == 0:
@@ -368,21 +370,22 @@ def decide(diffs, min_seeds=MIN_SEEDS):
     mean, std = float(d.mean()), float(d.std(ddof=1)) if n > 1 else np.nan
     if n < min_seeds or not np.isfinite(std):
         return 'inconclusive', mean, std, n
-    if np.all(d < 0) and abs(mean) > std:
+    big = abs(mean) > std and abs(mean) >= min_effect
+    if np.all(d < 0) and big:
         return 'better', mean, std, n
-    if np.all(d > 0) and abs(mean) > std:
+    if np.all(d > 0) and big:
         return 'worse', mean, std, n
     return 'inconclusive', mean, std, n
 
 
-def compare(df, col, kind, group_col, base, other, target=None, key=('scenario', 'seed')):
+def compare(df, col, kind, group_col, base, other, target=None, key=('scenario', 'seed'), min_effect=0.0):
     """decide() on the per-seed difference other - base of `col` between two groups of rows."""
     if col not in df.columns or df.empty:
         return 'inconclusive', np.nan, np.nan, 0
     t = per_key(df.assign(**{col: lower_better(df[col], kind, target)}), col, group_col, key)
     if base not in t.columns or other not in t.columns:
         return 'inconclusive', np.nan, np.nan, 0
-    return decide((t[other] - t[base]).dropna())
+    return decide((t[other] - t[base]).dropna(), min_effect=min_effect)
 
 
 def agg_table(df, by, cols):

@@ -49,6 +49,12 @@ def _tag(o):
 
 
 # ---------------------------------------------------------------------------- decision rule
+def test_decide_min_effect_ignores_consistent_but_negligible_differences():
+    assert C.decide([0.02, 0.02, 0.02])[0] == 'worse'
+    assert C.decide([0.02, 0.02, 0.02], min_effect=0.05)[0] == 'inconclusive'
+    assert C.decide([0.2, 0.21, 0.19], min_effect=0.05)[0] == 'worse'
+
+
 def test_decide_needs_seeds_same_sign_and_effect_above_spread():
     assert C.decide([-0.1, -0.12, -0.11])[0] == 'better'
     assert C.decide([0.1, 0.12, 0.11])[0] == 'worse'
@@ -163,6 +169,73 @@ def SimpleNs(o):                                                           # exp
     assert not o.explicit
     return o
 
+
+# ---------------------------------------------------------------------------- H3
+def _h3(out, cov_by_scenario, seeds=(1, 2, 3), das=('enkf', 'pf')):
+    o = _opts(out)
+    h = S.HYPS[3]
+    sdir = C.study_dir(o, h, _tag(o))
+    rows = [_row(sc, da, s, sw_all_coverage=cov + 0.002 * s) for sc, cov in cov_by_scenario.items() for da in das for s in seeds]
+    for r in rows:
+        r['scenario'] = 'NC_' + r['scenario']                               # real summary.csv files carry the case prefix
+    _write_variant(sdir, 'ladder', rows, [_prow(r) for r in rows])
+    C.write_json(os.path.join(C.hyp_dir(o, h), 'latest.json'), dict(study=_tag(o)))
+    return o
+
+
+def test_h3_finds_first_rung_that_clearly_loses_calibration():
+    with tempfile.TemporaryDirectory() as out:
+        o = _h3(out, {'ic': 0.80, 'ic_Ks_upd': 0.78, 'ic_VGP_Ks_upd': 0.30, 'full_upd': 0.05})
+        res = C.do_summarise(S.HYPS[3], o)
+        assert 'enkf: first clear loss at ic_VGP_Ks_upd' in res['overall']
+        by = {i['item']: i['verdict'] for i in res['items']}
+        assert by['ic_VGP_Ks_upd vs ic_Ks_upd (pf)'] == 'WORSE' and by['ic_Ks_upd vs ic (pf)'] in ('WORSE', 'INCONCLUSIVE')
+        assert C.do_plot(S.HYPS[3], o)
+
+
+def test_h3_no_clear_loss_and_missing_rungs_are_skipped():
+    with tempfile.TemporaryDirectory() as out:
+        o = _h3(out, {'ic': 0.80, 'full_upd': 0.80})                        # two rungs only
+        res = C.do_summarise(S.HYPS[3], o)
+        assert 'no rung clearly worse' in res['overall']
+        assert [i['item'] for i in res['items']][:1] == ['full_upd vs ic (enkf)']
+
+
+# ---------------------------------------------------------------------------- H4
+def _h4(out, crps_layer, crps_scalar, seeds=(1, 2, 3)):
+    o = _opts(out)
+    h = S.HYPS[4]
+    sdir = C.study_dir(o, h, _tag(o))
+    for var, crps in (('layer', crps_layer), ('scalar', crps_scalar)):
+        rows = [_row('ic', da, s, sw_all_crps=crps[i], sw_all_rmse_ol=0.1 if var == 'layer' else 0.2)
+                for da in ('enkf', 'pf') for i, s in enumerate(seeds)]
+        _write_variant(sdir, var, rows)
+    C.write_json(os.path.join(C.hyp_dir(o, h), 'latest.json'), dict(study=_tag(o)))
+    return o
+
+
+def test_h4_layer_wins_when_scalar_is_worse_in_every_seed():
+    with tempfile.TemporaryDirectory() as out:
+        o = _h4(out, [0.03, 0.031, 0.029], [0.06, 0.062, 0.058])
+        res = C.do_summarise(S.HYPS[4], o)
+        assert 'enkf: layer' in res['overall'] and 'pf: layer' in res['overall']
+        by = {i['item']: i['verdict'] for i in res['items']}
+        assert by['open loop: open-loop RMSE sw'] == 'layer'                # scalar RMSE is higher in every seed (0.2 vs 0.1)
+        assert len(C.do_plot(S.HYPS[4], o)) == 2
+
+
+def test_h4_needs_both_variants():
+    with tempfile.TemporaryDirectory() as out:
+        o = _h4(out, [0.03, 0.031, 0.029], [0.06, 0.062, 0.058])
+        import shutil
+        shutil.rmtree(os.path.join(C.study_dir(o, S.HYPS[4], _tag(o)), 'scalar'))
+        assert 'need both variants' in C.do_summarise(S.HYPS[4], o)['overall']
+
+
+def test_scenario_prefix_is_stripped_when_collecting():
+    with tempfile.TemporaryDirectory() as out:
+        o = _h3(out, {'ic': 0.8})
+        assert set(C.collect(C.study_dir(o, S.HYPS[3], _tag(o)))['scenario']) == {'ic'}
 
 # ---------------------------------------------------------------------------- H5
 def test_h5_candidate_and_loss_of_skill():

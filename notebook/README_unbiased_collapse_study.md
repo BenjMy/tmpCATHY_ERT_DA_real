@@ -163,7 +163,7 @@ Stop at the first rung where calibration breaks: that parameter group is the cau
 
 ---
 
-## Hypothesis scripts (automate sections 1 to 4)
+## Hypothesis scripts (automate sections 1 to 6)
 
 One script triple per hypothesis, each independent. No path is ever needed: results go to `<simulations>_hyp/` (from `data_path.toml`), and `summarise` / `plot` read the last study.
 
@@ -171,6 +171,8 @@ One script triple per hypothesis, each independent. No path is ever needed: resu
 |---|---|---|---|---|
 | H1 | Unbiased prior centred? Open loop calibrated? | `run_hyp1.py` | `summarise_hyp1.py` | `plot_hyp1.py` |
 | H2 | EnKF vs PF | `run_hyp2.py` | `summarise_hyp2.py` | `plot_hyp2.py` |
+| H3 | Scenario ladder `ic` > `ic_Ks_upd` > `ic_VGP_Ks_upd` > `full_upd`: first rung that clearly loses calibration | `run_hyp3.py` | `summarise_hyp3.py` | `plot_hyp3.py` |
+| H4 | Initial-condition prior: per layer group vs one scalar (`--ic-prior-mean -1.5`) | `run_hyp4.py` | `summarise_hyp4.py` | `plot_hyp4.py` |
 | H5 | Collapse remedies (N x2, EnKF inflation, PF jitter) | `run_hyp5.py` | `summarise_hyp5.py` | `plot_hyp5.py` |
 
 ```bash
@@ -188,8 +190,9 @@ python run_all_hypotheses.py --only 1 2 5 --dry-run  # several in turn
 
 - `--stage runs` = simulations and scoring only, `--stage report` = summarise and plot only (no simulation).
 - A study is `N<nens>_n<surveys>` (or `_full`); another N or number of surveys never mixes with an earlier one.
-- Verdicts use the per-seed difference: BETTER / WORSE only with >= 3 seeds, the same sign in every seed and a mean larger than the seed-to-seed std; otherwise INCONCLUSIVE. Thresholds of H1 are in `THRESH` (`hyp_specs.py`).
+- Verdicts use the per-seed difference: BETTER / WORSE only with >= 3 seeds, the same sign in every seed and a mean larger than the seed-to-seed std; otherwise INCONCLUSIVE. Coverage-based verdicts (H3, H5) also need a change of at least 0.05 (`min_coverage_effect`): a consistent but negligible difference is not a finding. Thresholds of H1 are in `THRESH` (`hyp_specs.py`).
 - The H5 variant `resample05` (PF resample threshold) is skipped unless `--include-unverified` (see todo.md 5.2).
 - Failed runs are listed in the report, never dropped silently.
-- Not written yet: H3 scenarios, H4 initial condition (layer / material / scalar / uniform / water-table height), H6 and later. Add a class in `hyp_specs.py`, register it in `HYPS`, copy the three one-line scripts.
+- H4 only compares what `da_ert_synthetic.py` exposes: per layer group and one scalar. Material, uniform and water-table height are not exposed (a water-table initial condition needs new code), so they are not written.
+- Not written yet: H6 (data information) and later. Add a class in `hyp_specs.py`, register it in `HYPS`, copy the three one-line scripts.
 - Tests: `pytest tests/test_hyp_framework.py` (no CATHY needed; scored studies are faked).
