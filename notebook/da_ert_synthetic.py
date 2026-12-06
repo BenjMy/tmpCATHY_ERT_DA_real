@@ -84,6 +84,9 @@ ap.add_argument('--no-da', action='store_true', help='open loop (R huge)')
 ap.add_argument('--no-perturb', action='store_true',
                 help="SET-UP SANITY CHECK: every prior sigma ~ 0 (make_scenarios.freeze_scenario), all members at the nominals. "
                      "Use with --no-da --prior-bias none --nens 2 --tag nopert: the states must then equal the truth's (todo.md 5.3)")
+ap.add_argument('--ic-field-sigma', type=float, default=0.0, help='[m] sd of a spatially correlated random field added to the initial head of each member (0 = off)')
+ap.add_argument('--ic-field-corr-len', type=float, default=1.0, help='[m] exponential correlation length of that field')
+ap.add_argument('--ic-sigma', type=float, default=None, help='override the sd of the per-layer ic prior (default make_scenarios.IC_SIGMA); use a small value with --ic-field-sigma')
 ap.add_argument('--prior-bias', choices=['biased', 'none'], default='biased',
                 help="'biased': biased_overrides soil table + biased scenario nominals; 'none': prior = truth")
 ap.add_argument('--ic-prior-mean', type=float, default=None, help='override the scenario prior mean of ic [m] with ONE scalar for every layer group (default: ic_true per layer, '
@@ -192,6 +195,9 @@ if args.ic_prior_mean is not None:                                  # one scalar
         scenario_selected['per_mean'][_i_ic] = [args.ic_prior_mean] * _n_ic
     else:
         scenario_selected['per_nom'][_i_ic] = scenario_selected['per_mean'][_i_ic] = args.ic_prior_mean
+if args.ic_sigma is not None:
+    _sg = scenario_selected['per_sigma'][_i_ic]
+    scenario_selected['per_sigma'][_i_ic] = [args.ic_sigma] * len(_sg) if isinstance(_sg, list) else args.ic_sigma
 _ic_mean = scenario_selected['per_mean'][_i_ic]
 IC_PRIOR_MEANS = list(_ic_mean) if isinstance(_ic_mean, list) else [_ic_mean] * _n_ic   # [m] per layer group (default: ic_true)
 
@@ -240,7 +246,7 @@ DA_CONFIG = DAConfig(
 
 run_meta = dict(run=da_name, case=CASE, scenario=SCENARIO, da_type=DA_TYPE, nens=NENS, seed=SEED,
                 inflation=INFLATION, obs_err_pct=ERT_DATA_ERR, with_da=WITH_DA, log_obs=USE_LOG_OBS,
-                prior_bias=args.prior_bias, store_full=args.store_full, delta=cfg['delta'], irr_start_hour=IRR_START_HOUR,
+                prior_bias=args.prior_bias, ic_field_sigma=args.ic_field_sigma, ic_field_corr_len=args.ic_field_corr_len, ic_sigma=args.ic_sigma, store_full=args.store_full, delta=cfg['delta'], irr_start_hour=IRR_START_HOUR,
                 n_times=args.n_times, list_parm2update=list_parm2update, param_bounds_mode=PARAM_BOUNDS_MODE,
                 truth=TRUTH_FILE if _truth is not None else None, argv=' '.join(sys.argv),
                 started=time.strftime('%Y-%m-%d %H:%M:%S'), status='started', checks={})
@@ -274,6 +280,11 @@ REG = RR.track(da_name, path=P.run_registry if _TOML else None, kind='synthetic'
                da_type=args.da_type, nens=NENS, seed=SEED, prior_bias=args.prior_bias, with_da=WITH_DA,
                folder=os.path.abspath(da_dir), log=os.path.join(P.logs, da_name + '.log'))
 
+if args.ic_field_sigma > 0:
+    import ic_field
+    assert _truth is not None, '--ic-field-sigma needs the truth (mesh nodes in the CATHY frame)'
+    ic_field.install(DA, _truth['nodes'], args.ic_field_corr_len, args.ic_field_sigma, SEED)
+    print(f"ic prior: + random field sd {args.ic_field_sigma} m, correlation length {args.ic_field_corr_len} m")
 simuDA = DA(dirName=path2prj, prj_name=da_name)
 
 sched = MC.load_case_ert_files(ROOT, CASE, ERT_TIMES_H, STABILIZE_PERIOD, synthetic=True)
