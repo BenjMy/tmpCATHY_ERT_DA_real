@@ -407,3 +407,24 @@ def test_h4_spatial_variant_keeps_its_own_prior_whatever_ic_prior_says():
     for v in vs.values():
         e = C.study_argv(o, v, '/x'); e = e[e.index('--extra') + 1] if '--extra' in e else ''
         assert e.count('--ic-field-sigma') == (1 if v.name == 'spatial' else 0), (v.name, e)
+
+
+def test_h5_has_the_strong_remedies_and_they_carry_their_flags():
+    import hyp_common as C
+    import hyp_specs as S
+    o = C.make_opts(C.build_parser('t', 'run', h=S.HYPS[5]).parse_args(['--preset', 'quick', '--ic-prior', 'spatial', '--scenarios', 'ic']))
+    vs = {v.name: v for v in S.HYPS[5].variants(o)}
+    for name, flag in (('infl2', '--inflation 2.0'), ('jitter03', '--pf-jitter-std-state 0.03'), ('jitter10', '--pf-jitter-std-state 0.1'),
+                       ('obserr10', '--obs-err 10'), ('obserr25', '--obs-err 25')):
+        a = C.study_argv(o, vs[name], '/x'); ex = a[a.index('--extra') + 1]
+        assert flag in ex and '--ic-field-sigma 0.5' in ex, (name, ex)
+
+
+def test_variants_option_selects_and_rejects_unknown_names():
+    import hyp_common as C
+    import hyp_specs as S
+    import pytest
+    ap = C.build_parser('t', 'run', h=S.HYPS[5])
+    o = C.make_opts(ap.parse_args(['--preset', 'quick', '--variants', 'baseline', 'infl2']))
+    assert o.variants == ['baseline', 'infl2']
+    assert C.make_opts(ap.parse_args(['--preset', 'quick'])).variants is None

@@ -104,7 +104,7 @@ def make_opts(a):
         dry_run=getattr(a, 'dry_run', False), force=getattr(a, 'force', False),
         stop_on_fail=getattr(a, 'stop_on_fail', False), skip_preflight=getattr(a, 'skip_preflight', False),
         include_unverified=getattr(a, 'include_unverified', False),
-        ic_prior=getattr(a, 'ic_prior', 'layer'), ic_corr_len=getattr(a, 'ic_corr_len', 1.0))
+        variants=getattr(a, 'variants', None), ic_prior=getattr(a, 'ic_prior', 'layer'), ic_corr_len=getattr(a, 'ic_corr_len', 1.0))
 
 
 def ic_prior_extra(o):
@@ -271,6 +271,10 @@ def do_run(h, o):
     rdir = os.path.join(sdir, 'report')
     print(f"=== H{h.id} {h.title}\n    {h.question}\n    study {study_tag(o)} | case {o.case} | seeds {o.seeds} | {sdir}")
     variants = [v for v in h.variants(o) if o.include_unverified or not v.unverified]
+    if getattr(o, 'variants', None):
+        names = {v.name for v in variants}
+        assert set(o.variants) <= names, f"unknown variant(s) {sorted(set(o.variants) - names)}; available: {sorted(names)}"
+        variants = [v for v in variants if v.name in o.variants]
     skipped = [v.name for v in h.variants(o) if v.unverified and not o.include_unverified]
     if skipped:
         print(f"    skipped (settings not verified, see --include-unverified): {', '.join(skipped)}")
@@ -565,6 +569,8 @@ def build_parser(prog, verb, driver=False, h=None):
     g.add_argument('--n-times', type=int, default=None, help='first N ERT surveys, 0 = all; overrides the preset')
     g.add_argument('--full', action='store_true', help='all surveys (= --n-times 0)')
     g.add_argument('--seeds', nargs='+', type=int, default=None, help='seeds (>= 3 needed for a verdict); overrides the preset')
+    g.add_argument('--variants', nargs='+', default=None,
+                   help='only these variants (names as printed by --dry-run, e.g. baseline infl2); default: all. The report compares what has run')
     g.add_argument('--ic-prior', choices=['layer', 'spatial'], default='layer',
                    help='initial-condition prior of every variant: layer = one offset per layer group (default); spatial = per-layer '
                         'offsets (sd 0.05 m) + a correlated random field (sd 0.5 m, --ic-corr-len). Separate study folder. H4 compares them itself')
