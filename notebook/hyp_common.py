@@ -49,12 +49,13 @@ class Variant:
     """One run_study.py call: scenarios x DA types x seeds, with one setting changed."""
 
     def __init__(self, name, label=None, scenarios=('ic',), da=('enkf', 'pf'), nens=None, prior_bias='none',
-                 extra='', unverified=False, no_open_loop=False, note=''):
+                 extra='', unverified=False, no_open_loop=False, note='', ic_base=True):
         assert name and os.sep not in name, f"bad variant name {name!r}"
         assert prior_bias in ('none', 'biased'), prior_bias
         self.name, self.label, self.scenarios, self.da = name, label or name, list(scenarios), list(da)
         self.nens, self.prior_bias, self.extra = nens, prior_bias, extra
         self.unverified, self.no_open_loop, self.note = unverified, no_open_loop, note
+        self.ic_base = ic_base          # False: the variant sets its own ic prior (H4), --ic-prior does not apply
 
 
 class Hyp:
@@ -102,11 +103,20 @@ def make_opts(a):
         study=getattr(a, 'study', None), explicit=explicit, stage=getattr(a, 'stage', 'all'),
         dry_run=getattr(a, 'dry_run', False), force=getattr(a, 'force', False),
         stop_on_fail=getattr(a, 'stop_on_fail', False), skip_preflight=getattr(a, 'skip_preflight', False),
-        include_unverified=getattr(a, 'include_unverified', False))
+        include_unverified=getattr(a, 'include_unverified', False),
+        ic_prior=getattr(a, 'ic_prior', 'layer'), ic_corr_len=getattr(a, 'ic_corr_len', 1.0))
+
+
+def ic_prior_extra(o):
+    """run_study --extra for the spatial initial-condition prior (ic_field.py); '' for the default per-layer prior."""
+    if getattr(o, 'ic_prior', 'layer') != 'spatial':
+        return ''
+    return f"--ic-sigma 0.05 --ic-field-sigma 0.5 --ic-field-corr-len {o.ic_corr_len:g}"
 
 
 def study_tag(o):
-    return f"N{o.nens}_{'full' if o.n_times == 0 else 'n%d' % o.n_times}"
+    tag = f"N{o.nens}_{'full' if o.n_times == 0 else 'n%d' % o.n_times}"
+    return tag + (f"_icf{o.ic_corr_len:g}" if getattr(o, 'ic_prior', 'layer') == 'spatial' else '')
 
 
 def hyp_root(o):
@@ -187,8 +197,9 @@ def study_argv(o, v, sim_dir):
     argv = ['--cases', o.case, '--scenarios', *v.scenarios, '--da', *v.da, '--seeds', *map(str, o.seeds),
             '--nens', str(nens), '--prior-bias', v.prior_bias, '--sim-dir', sim_dir]
     argv += ['--full'] if o.n_times == 0 else ['--n-times', str(o.n_times)]
-    if v.extra:
-        argv += ['--extra', v.extra]
+    extra = ' '.join(x for x in (ic_prior_extra(o) if v.ic_base else '', v.extra) if x)
+    if extra:
+        argv += ['--extra', extra]
     if v.no_open_loop:
         argv.append('--no-open-loop')
     if o.force:
@@ -554,6 +565,10 @@ def build_parser(prog, verb, driver=False, h=None):
     g.add_argument('--n-times', type=int, default=None, help='first N ERT surveys, 0 = all; overrides the preset')
     g.add_argument('--full', action='store_true', help='all surveys (= --n-times 0)')
     g.add_argument('--seeds', nargs='+', type=int, default=None, help='seeds (>= 3 needed for a verdict); overrides the preset')
+    g.add_argument('--ic-prior', choices=['layer', 'spatial'], default='layer',
+                   help='initial-condition prior of every variant: layer = one offset per layer group (default); spatial = per-layer '
+                        'offsets (sd 0.05 m) + a correlated random field (sd 0.5 m, --ic-corr-len). Separate study folder. H4 compares them itself')
+    g.add_argument('--ic-corr-len', type=float, default=1.0, help='correlation length [m] of the spatial ic prior')
     g.add_argument('--case', choices=['NC', 'HC'], default='NC', help='soil case')
     g.add_argument('--scenarios', nargs='+', default=None,
                    help='scenarios to test (default: the hypothesis own choice); ladder: ic ic_Ks_upd ic_VGP_upd ic_VGP_Ks_upd full_upd')

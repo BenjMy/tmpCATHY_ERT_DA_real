@@ -382,3 +382,28 @@ def test_summarize_run_adds_open_loop_calibration():
 
 if __name__ == '__main__':
     sys.exit(pytest.main([__file__, '-q']))
+
+
+def test_ic_prior_option_adds_the_spatial_field_and_a_separate_study_folder():
+    import hyp_common as C
+    import hyp_specs as S
+    base = C.make_opts(C.build_parser('run_hyp5.py', 'run', h=S.HYPS[5]).parse_args(['--preset', 'quick']))
+    spat = C.make_opts(C.build_parser('run_hyp5.py', 'run', h=S.HYPS[5]).parse_args(['--preset', 'quick', '--ic-prior', 'spatial', '--ic-corr-len', '0.5']))
+    v = S.HYPS[5].variants(spat)[0]
+    a = C.study_argv(spat, v, '/x')
+    assert '--ic-field-corr-len 0.5' in a[a.index('--extra') + 1] and '--extra' not in C.study_argv(base, v, '/x')
+    assert C.study_tag(spat) != C.study_tag(base) and C.study_tag(spat).endswith('icf0.5')
+    infl = [x for x in S.HYPS[5].variants(spat) if x.name == 'infl13'][0]
+    ex = C.study_argv(spat, infl, '/x'); ex = ex[ex.index('--extra') + 1]
+    assert '--inflation 1.3' in ex and '--ic-field-sigma 0.5' in ex
+
+
+def test_h4_spatial_variant_keeps_its_own_prior_whatever_ic_prior_says():
+    import hyp_common as C
+    import hyp_specs as S
+    o = C.make_opts(C.build_parser('run_hyp4.py', 'run', h=S.HYPS[4]).parse_args(['--preset', 'quick', '--ic-prior', 'spatial']))
+    vs = {v.name: v for v in S.HYPS[4].variants(o)}
+    assert set(vs) == {'layer', 'scalar', 'spatial'}
+    for v in vs.values():
+        e = C.study_argv(o, v, '/x'); e = e[e.index('--extra') + 1] if '--extra' in e else ''
+        assert e.count('--ic-field-sigma') == (1 if v.name == 'spatial' else 0), (v.name, e)

@@ -298,9 +298,12 @@ class H4(C.Hyp):
 
     def variants(self, o):
         sc = self.scenarios(o)
-        return [C.Variant('layer', 'per layer group (default)', sc, ['enkf', 'pf'], prior_bias='none'),
-                C.Variant('scalar', 'one scalar -1.5 m', sc, ['enkf', 'pf'], prior_bias='none', extra='--ic-prior-mean -1.5',
-                          note='one scalar is NOT centred on the truth in any layer (ic_true = -2.4, -1.3, -1.15): representation + offset error')]
+        return [C.Variant('layer', 'per layer group (default)', sc, ['enkf', 'pf'], prior_bias='none', ic_base=False),
+                C.Variant('scalar', 'one scalar -1.5 m', sc, ['enkf', 'pf'], prior_bias='none', extra='--ic-prior-mean -1.5', ic_base=False,
+                          note='one scalar is NOT centred on the truth in any layer (ic_true = -2.4, -1.3, -1.15): representation + offset error'),
+                C.Variant('spatial', 'layer offsets (sd 0.05) + correlated field (sd 0.5 m, 1 m)', sc, ['enkf', 'pf'], prior_bias='none',
+                          extra='--ic-sigma 0.05 --ic-field-sigma 0.5 --ic-field-corr-len 1.0', ic_base=False,
+                          note='a layer-constant prior ties every node of a layer together: the ERT block (6.5 % of the nodes) then moves the whole domain')]
 
     def verdict(self, df, o, rdir):
         if df.empty or not {'layer', 'scalar'} <= set(df['variant']):
@@ -318,6 +321,14 @@ class H4(C.Hyp):
             items.append(item(f'{who}: {lab}', win, f"(scalar - layer: {diff_text(m, s_, k)})"))
             if col == SW + 'crps':
                 prim.append(f"{who}: {win}")
+        if 'spatial' in set(df['variant']):          # spatial vs layer; its open loop has another prior, so DA metrics only
+            for da in sorted(df.loc[df['variant'] == 'spatial', 'da'].unique()):
+                d = df[(df['da'] == da) & df['variant'].isin(['layer', 'spatial'])]
+                for col, kind, target, lab in H4_DA:
+                    res, _, _, n = C.compare(d, col, kind, 'variant', 'layer', 'spatial', target)
+                    m, s_, k = raw_diff(d, col, 'variant', 'layer', 'spatial')
+                    win = {'better': 'spatial', 'worse': 'layer'}.get(res, 'INCONCLUSIVE')
+                    items.append(item(f'{da}: {lab} (spatial vs layer)', win, f"(spatial - layer: {diff_text(m, s_, k)})"))
         return dict(overall=('better on CRPS sw -> ' + '; '.join(prim)) if prim else 'INCONCLUSIVE', items=items)
 
     def table(self, df):

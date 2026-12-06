@@ -198,3 +198,14 @@ python run_all_hypotheses.py --only 1 2 5 --dry-run  # several in turn
 - Not written yet: H6 (data information) and later. Add a class in `hyp_specs.py`, register it in `HYPS`, copy the three one-line scripts.
 - Coverage targets depend on N (`cov_target` column, dashed lines in the figures): a perfect ensemble of N members covers 0.9 (N-1)/(N+1) with its 5-95 % band, not 0.9. Checked by scoring ensembles of known spread built around the real truth in `data/3d/synthetic/NC/truth_NC.pkl` (coverage within 0.02 of theory for N = 16, 32, 64; narrow, wide and biased ensembles are flagged).
 - Tests: `pytest tests/test_hyp_framework.py` (no CATHY needed; scored studies are faked).
+
+## Spatial initial-condition prior (finding: layer-constant `ic` ties the whole domain to the ERT block)
+
+With the per-layer `ic` prior every node of a layer is perfectly correlated, so the ERT block (6.5 % of the nodes) moves the whole domain; the error outside the block grew (resistivity error 0.16 log10 beyond 1 m at the 5th analysis) while the block itself stayed at noise level. A correlated random field added to each member's initial head removes that (`ic_field.py`):
+
+```bash
+python run_hyp4.py --preset quick                      # H4 now also compares 'spatial' vs 'layer'
+python run_hyp5.py --ic-prior spatial --scenarios ic   # any hypothesis on the spatial prior (--ic-corr-len 1.0 m default)
+```
+
+`--ic-prior spatial` writes to a separate study folder (`..._icf<L>`), so it never mixes with the layer studies. H5 defaults to `ic_Ks_upd`; add `--scenarios ic` for the unbiased `ic` runs. The spatial prior stops the damage outside the block but the EnKF is still over-confident (coverage about 0.05–0.10, one seed): test inflation and PF jitter on it.
