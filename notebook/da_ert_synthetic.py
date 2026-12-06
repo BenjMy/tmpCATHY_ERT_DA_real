@@ -84,6 +84,7 @@ ap.add_argument('--no-da', action='store_true', help='open loop (R huge)')
 ap.add_argument('--no-perturb', action='store_true',
                 help="SET-UP SANITY CHECK: every prior sigma ~ 0 (make_scenarios.freeze_scenario), all members at the nominals. "
                      "Use with --no-da --prior-bias none --nens 2 --tag nopert: the states must then equal the truth's (todo.md 5.3)")
+ap.add_argument('--loc-length', type=float, default=0.0, help='[m] Gaspari-Cohn length L of the covariance localisation of the ERT analysis (weights vanish beyond 2 L; 0 = off). EnKF only; switches to pyCATHY enkf_analysis_localized_with_inflation (its inflation is a std factor on the analysis)')
 ap.add_argument('--ic-field-sigma', type=float, default=0.0, help='[m] sd of a spatially correlated random field added to the initial head of each member (0 = off)')
 ap.add_argument('--ic-field-corr-len', type=float, default=1.0, help='[m] exponential correlation length of that field')
 ap.add_argument('--ic-sigma', type=float, default=None, help='override the sd of the per-layer ic prior (default make_scenarios.IC_SIGMA); use a small value with --ic-field-sigma')
@@ -132,6 +133,9 @@ NENS, SEED, INFLATION, USE_LOG_OBS = args.nens, args.seed, args.inflation, bool(
 USE_PF = args.da_type == 'pf'
 USE_ESMDA = args.da_type == 'esmda'
 DA_TYPE = {'pf': 'pf', 'esmda': 'esmda'}.get(args.da_type, 'enkf_Evensen2009')
+if args.loc_length > 0:
+    assert args.da_type == 'enkf', '--loc-length is for --da-type enkf (the pyCATHY localised filter)'
+    DA_TYPE = 'enkf_analysis_localized_with_inflation'
 PARAM_BOUNDS_MODE = args.param_bounds
 MAX_SNAP_MIN = 30
 SAVE_PRIOR_FIGS = args.keep_prior_figs
@@ -246,7 +250,7 @@ DA_CONFIG = DAConfig(
 
 run_meta = dict(run=da_name, case=CASE, scenario=SCENARIO, da_type=DA_TYPE, nens=NENS, seed=SEED,
                 inflation=INFLATION, obs_err_pct=ERT_DATA_ERR, with_da=WITH_DA, log_obs=USE_LOG_OBS,
-                prior_bias=args.prior_bias, ic_field_sigma=args.ic_field_sigma, ic_field_corr_len=args.ic_field_corr_len, ic_sigma=args.ic_sigma, store_full=args.store_full, delta=cfg['delta'], irr_start_hour=IRR_START_HOUR,
+                prior_bias=args.prior_bias, loc_length=args.loc_length, ic_field_sigma=args.ic_field_sigma, ic_field_corr_len=args.ic_field_corr_len, ic_sigma=args.ic_sigma, store_full=args.store_full, delta=cfg['delta'], irr_start_hour=IRR_START_HOUR,
                 n_times=args.n_times, list_parm2update=list_parm2update, param_bounds_mode=PARAM_BOUNDS_MODE,
                 truth=TRUTH_FILE if _truth is not None else None, argv=' '.join(sys.argv),
                 started=time.strftime('%Y-%m-%d %H:%M:%S'), status='started', checks={})
@@ -390,6 +394,13 @@ run_meta['ert_frame'] = dict(signs=list(ERT_SIGNS), shift=[float(v) for v in ERT
 meshERT = meshERT_raw.copy()
 meshERT.points = transform_points(meshERT_raw.points, ERT_SIGNS, ERT_SHIFT)
 elecs_cathy = transform_points(elecs, ERT_SIGNS, ERT_SHIFT)
+if args.loc_length > 0 and WITH_DA:
+    import ert_localisation as EL
+    assert _truth is not None, '--loc-length needs the truth (survey quadrupoles and mesh nodes in the CATHY frame)'
+    _sv = sorted(ERT_TIMES_H)                                # DA cycle k = k-th assimilated survey
+    simuDA.localisationMatrix = EL.LocalisationPerCycle(_truth['nodes'], elecs_cathy,
+                                                        [_truth['surveys'][i]['quadrupoles'] for i in _sv], args.loc_length)
+    print(f"localisation: Gaspari-Cohn L = {args.loc_length} m (zero beyond {2 * args.loc_length} m), {len(_sv)} surveys")
 check_ert_cathy_alignment(elecs_cathy, cathy_bounds, pg_points=meshERT.points, on_fail='raise')
 
 # =============================================================================

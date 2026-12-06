@@ -415,7 +415,8 @@ def test_h5_has_the_strong_remedies_and_they_carry_their_flags():
     o = C.make_opts(C.build_parser('t', 'run', h=S.HYPS[5]).parse_args(['--preset', 'quick', '--ic-prior', 'spatial', '--scenarios', 'ic']))
     vs = {v.name: v for v in S.HYPS[5].variants(o)}
     for name, flag in (('infl2', '--inflation 2.0'), ('jitter03', '--pf-jitter-std-state 0.03'), ('jitter10', '--pf-jitter-std-state 0.1'),
-                       ('obserr10', '--obs-err 10'), ('obserr25', '--obs-err 25')):
+                       ('obserr10', '--obs-err 10'), ('obserr25', '--obs-err 25'),
+                       ('loc1', '--loc-length 1.0'), ('loc05', '--loc-length 0.5')):
         a = C.study_argv(o, vs[name], '/x'); ex = a[a.index('--extra') + 1]
         assert flag in ex and '--ic-field-sigma 0.5' in ex, (name, ex)
 
