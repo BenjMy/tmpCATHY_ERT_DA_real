@@ -209,3 +209,81 @@ python run_hyp5.py --ic-prior spatial --scenarios ic   # any hypothesis on the s
 ```
 
 `--ic-prior spatial` writes to a separate study folder (`..._icf<L>`), so it never mixes with the layer studies. H5 defaults to `ic_Ks_upd`; add `--scenarios ic` for the unbiased `ic` runs. The spatial prior stops the damage outside the block but the EnKF is still over-confident (coverage about 0.05–0.10, one seed): test inflation and PF jitter on it.
+
+
+## All commands to check (copy-paste, from `notebook/`, environment `pg`)
+
+Everything below is cumulative: the earlier sections explain why, this one lists what to run. Times are per run on a workstation (about 5-10 min at N16-N32 with 10 surveys); about 30 min per N16 / 5-survey run on a 2-core container.
+
+### 0. Setup and unit tests (minutes)
+
+```bash
+python project_paths.py                                  # folders; [code].pycathy empty = installed patched pyCATHY
+grep -rl compact_states "$(python -c 'import pyCATHY,os;print(os.path.dirname(pyCATHY.__file__))')" | head -2   # must print files
+python -m pytest tests/test_hyp_framework.py tests/test_ic_field.py -q                         # 32 + 3 tests
+python run_all_hypotheses.py --list                      # H1..H5
+```
+
+### 1. First look: one run each, N16, 5 surveys, 1 seed (indicative only)
+
+```bash
+python run_hyp1.py --preset quick                        # is the unbiased open loop centred / wide enough?
+python summarise_hyp1.py; python plot_hyp1.py
+```
+
+### 2. Diagnose where the update goes (no simulation, reads finished runs)
+
+```bash
+# change of the ensemble mean and resistivity error by distance from the ERT block
+python diag_update_locality.py ../simulations_hyp/<study>/.../<run>_states.nc [more .nc]
+```
+Per-layer prior: the change does not decay with distance and the resistivity error (log10) grows from about 0.015 to 0.16 beyond 1 m. Spatial prior: flat, about 0.035-0.04.
+
+### 3. The two priors (H4) and every hypothesis on the spatial prior
+
+```bash
+python run_hyp4.py --preset quick                                            # layer vs scalar vs spatial
+python run_hyp2.py --ic-prior spatial --scenarios ic --preset quick         # EnKF vs PF
+python run_hyp3.py --ic-prior spatial                                        # scenario ladder (ic, +Ks, +VGP, full)
+```
+`--ic-prior spatial` uses its own study folder (`..._icf1`); `--ic-corr-len 0.5` for a shorter correlation length.
+
+### 4. Remedies of the collapse (H5), staged. Always `--dry-run` first
+
+```bash
+python run_hyp5.py --ic-prior spatial --scenarios ic --dry-run
+python run_hyp5.py --ic-prior spatial --scenarios ic --variants baseline infl2 jitter03          # stage 1 (3 seeds, N32, 10 surveys)
+python run_hyp5.py --ic-prior spatial --scenarios ic --variants jitter10 obserr10 obserr25       # stage 2
+python run_hyp5.py --ic-prior spatial --scenarios ic --variants N2x infl13 jitter                # stage 3 (optional)
+python summarise_hyp5.py --ic-prior spatial;  python plot_hyp5.py --ic-prior spatial
+```
+Quick version (about 1 h on a workstation): add `--preset quick`. Variant names: baseline, N2x, infl13, jitter, infl2, jitter03, jitter10, obserr10, obserr25 (resample05 needs `--include-unverified`).
+
+### 5. Single runs without the framework (same flags)
+
+```bash
+B=../simulations_hyp/probe
+python run_study.py --cases NC --scenarios ic --da enkf --seeds 1 --nens 16 --prior-bias none --n-times 5 --sim-dir $B/spatial \
+  --extra '--ic-sigma 0.05 --ic-field-sigma 0.5 --ic-field-corr-len 1'          # spatial ic prior
+python run_study.py ... --extra '--obs-err 15'                                  # observation error [%] (data noise is 5)
+python run_study.py ... --extra '--inflation 2.0'                               # EnKF inflation
+python run_study.py ... --da pf --extra '--pf-jitter-std-state 0.03'            # PF jitter
+```
+
+### 6. Reading the results
+
+```bash
+python run_registry.py list                  # what finished; a stale 'started'/'running' row = a run that was killed, rerun it
+python run_manifest.py compare ...           # settings that differ between runs
+```
+Targets: coverage near 0.9 (0.9*(N-1)/(N+1) for N members), spread/RMSE near 1, skill vs open loop above 0, error outside the ERT block not above the open loop. Only 3 or more seeds with the same sign give a BETTER/WORSE verdict.
+
+### Findings so far (one seed, N16 unless said; indicative)
+
+| Question | Result |
+|---|---|
+| Why does the update damage the unobserved domain? | The per-layer ic prior is 100 % layer-constant offsets: the ERT block (6.5 % of the nodes) moves the whole domain. |
+| Spatial ic prior | Error outside the block 0.076 -> 0.030; resistivity error no longer grows with distance. |
+| Larger observation error x3, N x2, inflation 1.3 | No effect on the collapse. |
+| PF state jitter 0.01 (spatial prior) | Coverage 0.25 -> 0.49, spread/RMSE 0.47 -> 0.76, still below nominal. |
+| Still open | Coverage of the EnKF stays at 0.05-0.10: stronger remedies (H5 stage 1-2) and 3 seeds. |
