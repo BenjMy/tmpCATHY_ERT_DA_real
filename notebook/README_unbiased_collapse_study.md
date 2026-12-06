@@ -287,3 +287,7 @@ Targets: coverage near 0.9 (0.9*(N-1)/(N+1) for N members), spread/RMSE near 1, 
 | Larger observation error x3, N x2, inflation 1.3 | No effect on the collapse. |
 | PF state jitter 0.01 (spatial prior) | Coverage 0.25 -> 0.49, spread/RMSE 0.47 -> 0.76, still below nominal. |
 | Still open | Coverage of the EnKF stays at 0.05-0.10: stronger remedies (H5 stage 1-2) and 3 seeds. |
+
+### Covariance localisation (`--loc-length`): implemented, but pyCATHY's localised EnKF is NOT usable with ERT yet
+
+`ert_localisation.py` builds Gaspari-Cohn weights between every node and each quadrupole centroid (`python da_ert_synthetic.py ... --loc-length 1.0`, H5 variants `loc1`, `loc05`, both skipped unless `--include-unverified`). The taper works (the update is exactly zero beyond 2 L), but pyCATHY's `enkf_analysis_localized_with_inflation` tapers only the state-observation covariance, not the observation-observation covariance used in the gain. With about 4600 ERT data and N = 16 the increments then blow up: 3-survey test, L = 1 m, increments 8-11 m in the block, spread x2.7, data misfit 0.043 -> 0.12 (without localisation: 0.14 m, spread x0.36). A toy test with the same structure reproduces it (increment rms 15 vs 2.7 plain; tapering both covariances: 0.5 and a lower error). Fix to implement: taper the obs-obs covariance with the same weights (a new analysis function), then rerun `loc1`.
