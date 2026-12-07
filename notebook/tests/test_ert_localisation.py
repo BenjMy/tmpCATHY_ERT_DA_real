@@ -99,3 +99,17 @@ def test_filter_registers_in_pycathy_and_survives_column_masking():
     M = loc[0]; keep = np.array([True, False, True])
     assert M.shape == (len(NODES) + 4, 3) and M[:, keep].shape[1] == 2             # pyCATHY slices the columns: positions follow
     assert np.allclose(M[len(NODES) + 3], 1.0) and np.allclose(M[len(NODES):len(NODES) + 3, 0], [1.5, 0, 0])   # L row; centroid of obs 0
+
+
+def test_parameter_inflation_and_jitter_widen_only_the_parameters():
+    x, truth, H, y, sig, X, nodes, cent = _toy()
+    R = sig ** 2 * np.eye(len(y)); par = np.random.default_rng(1).standard_normal((2, X.shape[1])) * 0.3
+    M = np.vstack([np.ones((len(x), len(y))), cent.T, np.full((1, len(y)), 1e6)])
+
+    def run(**k):
+        np.random.seed(3)
+        return EL.enkf_localized_consistent(y, R, X, par, H @ X, M, **k)
+    base, infl, jit = run(), run(inflate_params=3.0), run(jitter_params=1.0)
+    sd = lambda r: r[10].std(1).mean()
+    assert sd(infl) == pytest.approx(3 * sd(base), rel=1e-6) and sd(jit) > 3 * sd(base)
+    assert np.allclose(infl[9], base[9]) and np.allclose(jit[9], base[9])               # the states are not touched

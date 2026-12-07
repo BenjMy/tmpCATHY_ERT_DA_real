@@ -84,6 +84,8 @@ ap.add_argument('--no-da', action='store_true', help='open loop (R huge)')
 ap.add_argument('--no-perturb', action='store_true',
                 help="SET-UP SANITY CHECK: every prior sigma ~ 0 (make_scenarios.freeze_scenario), all members at the nominals. "
                      "Use with --no-da --prior-bias none --nens 2 --tag nopert: the states must then equal the truth's (todo.md 5.3)")
+ap.add_argument('--inflation-params', type=float, default=1.0, help='std factor on the PARAMETER ensemble after each analysis (1 = off). Only the localised filter (--loc-length) uses it; the plain EnKF ignores it')
+ap.add_argument('--jitter-params', type=float, default=0.0, help='std of an additive noise on the parameters after each analysis, in the space of the update (log for Ks; 0 = off). Only with --loc-length')
 ap.add_argument('--loc-length', type=float, default=0.0, help='[m] Gaspari-Cohn length L of the covariance localisation of the ERT analysis (weights vanish beyond 2 L; 0 = off). EnKF only; switches to ert_localisation.enkf_localized_consistent (state-obs AND obs-obs taper; its inflation is a std factor on the analysis)')
 ap.add_argument('--ic-field-sigma', type=float, default=0.0, help='[m] sd of a spatially correlated random field added to the initial head of each member (0 = off)')
 ap.add_argument('--ic-field-corr-len', type=float, default=1.0, help='[m] exponential correlation length of that field')
@@ -133,6 +135,8 @@ NENS, SEED, INFLATION, USE_LOG_OBS = args.nens, args.seed, args.inflation, bool(
 USE_PF = args.da_type == 'pf'
 USE_ESMDA = args.da_type == 'esmda'
 DA_TYPE = {'pf': 'pf', 'esmda': 'esmda'}.get(args.da_type, 'enkf_Evensen2009')
+if (args.inflation_params != 1.0 or args.jitter_params > 0) and args.loc_length <= 0:
+    print('WARNING: --inflation-params / --jitter-params are used only with --loc-length (the plain EnKF ignores them)')
 if args.loc_length > 0:
     assert args.da_type == 'enkf', '--loc-length is for --da-type enkf (the pyCATHY localised filter)'
     import ert_localisation as _EL0
@@ -238,6 +242,7 @@ DA_CONFIG = DAConfig(
     psi_bounds=PSI_BOUNDS,
     inflation=INFLATION,
     analysis=AnalysisConfig(sakov=False, perturb_obs=True, inflation_states=INFLATION,
+                            inflation_params=args.inflation_params, jitter_params=args.jitter_params,
                             pf_resample_threshold=args.pf_resample_threshold,
                             pf_jitter_std_state=args.pf_jitter_std_state,
                             pf_temper_neff_frac=0.3, pf_liu_west_a=0.98),
@@ -251,7 +256,7 @@ DA_CONFIG = DAConfig(
 
 run_meta = dict(run=da_name, case=CASE, scenario=SCENARIO, da_type=DA_TYPE, nens=NENS, seed=SEED,
                 inflation=INFLATION, obs_err_pct=ERT_DATA_ERR, with_da=WITH_DA, log_obs=USE_LOG_OBS,
-                prior_bias=args.prior_bias, loc_length=args.loc_length, ic_field_sigma=args.ic_field_sigma, ic_field_corr_len=args.ic_field_corr_len, ic_sigma=args.ic_sigma, store_full=args.store_full, delta=cfg['delta'], irr_start_hour=IRR_START_HOUR,
+                prior_bias=args.prior_bias, loc_length=args.loc_length, inflation_params=args.inflation_params, jitter_params=args.jitter_params, ic_field_sigma=args.ic_field_sigma, ic_field_corr_len=args.ic_field_corr_len, ic_sigma=args.ic_sigma, store_full=args.store_full, delta=cfg['delta'], irr_start_hour=IRR_START_HOUR,
                 n_times=args.n_times, list_parm2update=list_parm2update, param_bounds_mode=PARAM_BOUNDS_MODE,
                 truth=TRUTH_FILE if _truth is not None else None, argv=' '.join(sys.argv),
                 started=time.strftime('%Y-%m-%d %H:%M:%S'), status='started', checks={})
