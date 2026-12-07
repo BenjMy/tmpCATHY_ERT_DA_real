@@ -85,7 +85,7 @@ ap.add_argument('--no-perturb', action='store_true',
                 help="SET-UP SANITY CHECK: every prior sigma ~ 0 (make_scenarios.freeze_scenario), all members at the nominals. "
                      "Use with --no-da --prior-bias none --nens 2 --tag nopert: the states must then equal the truth's (todo.md 5.3)")
 ap.add_argument('--inflation-params', type=float, default=1.0, help='std factor on the PARAMETER ensemble after each analysis (1 = off). Only the localised filter (--loc-length) uses it; the plain EnKF ignores it')
-ap.add_argument('--jitter-params', type=float, default=0.0, help='std of an additive noise on the parameters after each analysis, in the space of the update (log for Ks; 0 = off). Only with --loc-length')
+ap.add_argument('--jitter-params', type=float, default=0.0, help='std of an additive noise on the parameters after each analysis, in the units the filter holds them: PHYSICAL units (Ks in m/s, about 2e-6: use ~2e-7; 0.2 sends Ks to 1e-4 at the first analysis). 0 = off. Only with --loc-length')
 ap.add_argument('--loc-length', type=float, default=0.0, help='[m] Gaspari-Cohn length L of the covariance localisation of the ERT analysis (weights vanish beyond 2 L; 0 = off). EnKF only; switches to ert_localisation.enkf_localized_consistent (state-obs AND obs-obs taper; its inflation is a std factor on the analysis)')
 ap.add_argument('--ic-field-sigma', type=float, default=0.0, help='[m] sd of a spatially correlated random field added to the initial head of each member (0 = off)')
 ap.add_argument('--ic-field-corr-len', type=float, default=1.0, help='[m] exponential correlation length of that field')
