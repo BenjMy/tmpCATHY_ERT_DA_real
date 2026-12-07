@@ -307,6 +307,7 @@ soil_overrides = MC.biased_overrides(CASE) if BIASED else None
 MC.setup_model(simuDA, CASE, ic_values=[[v] for v in IC_PRIOR_MEANS], extra_times=ert_times,
                soil_overrides=soil_overrides, delta=args.delta)
 simuDA.run_preprocessor()
+MC.restore_zone(simuDA, CASE, args.delta)   # the preprocessor resets prepro/zone to 1s
 simuDA.run_processor(IPRT1=3)
 
 if _truth is not None:                                      # the DA and the truth must share the time vector

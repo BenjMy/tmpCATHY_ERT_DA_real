@@ -258,6 +258,16 @@ def load_case_ert_files(root='../', case='NC', times_h=None, stabilize_period=No
 # -----------------------------------------------------------------------------
 # Model builder (needs pyCATHY)
 # -----------------------------------------------------------------------------
+def restore_zone(simu, case='NC', delta=None):
+    """Write the zone raster of `case` again. CATHY's preprocessor (simu.run_preprocessor) overwrites prepro/zone with
+    1s, and the processor reads that file: without this call the HC compacted band is lost (1 zone; scenario check
+    'zones must be in 1..1'). Call it right AFTER run_preprocessor and before run_processor. No-op for NC (no band)."""
+    zones = zones_array(get_case(case, delta))
+    if zones is not None:
+        simu.update_zone(zones)
+    return zones
+
+
 def setup_model(simu, case='NC', ic_values=None, extra_times=None, soil_overrides=None, delta=None):
     """Build the model of `case` on a CATHY/DA object. Returns (DEM, ic_nodes).
 

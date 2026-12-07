@@ -149,6 +149,7 @@ OUT_DT_S = args.out_dt
 dense = np.unique(np.round(np.r_[np.asarray(atm_times, float), np.arange(0.0, float(atm_times[-1]), OUT_DT_S)]).astype(int))  # update_parm casts to int
 simu.update_parm(TIMPRTi=dense.tolist())
 simu.run_preprocessor()
+M.restore_zone(simu, CASE, args.delta)   # the preprocessor resets prepro/zone to 1s
 SOLVER = dict(M.SOLVER, DTMAX=args.dtmax)                    # recorded in the truth: the DA run compares its own
 simu.run_processor(IPRT1=4, verbose=False, **SOLVER)
 
