@@ -86,7 +86,7 @@ ap.add_argument('--no-perturb', action='store_true',
                      "Use with --no-da --prior-bias none --nens 2 --tag nopert: the states must then equal the truth's (todo.md 5.3)")
 ap.add_argument('--inflation-params', type=float, default=1.0, help='std factor on the PARAMETER ensemble after each analysis (1 = off). Only the localised filter (--loc-length) uses it; the plain EnKF ignores it')
 ap.add_argument('--jitter-params', type=float, default=0.0, help='std of an additive noise on the parameters after each analysis, in the units the filter holds them: PHYSICAL units (Ks in m/s, about 2e-6: use ~2e-7; 0.2 sends Ks to 1e-4 at the first analysis). 0 = off. Only with --loc-length')
-ap.add_argument('--loc-length', type=float, default=0.0, help='[m] Gaspari-Cohn length L of the covariance localisation of the ERT analysis (weights vanish beyond 2 L; 0 = off). EnKF only; switches to ert_localisation.enkf_localized_consistent (state-obs AND obs-obs taper; its inflation is a std factor on the analysis)')
+ap.add_argument('--loc-length', type=float, default=0.0, help='[m] Gaspari-Cohn length L of the covariance localisation of the ERT analysis (weights vanish beyond 2 L; 0 = off). --da-type enkf: ert_localisation.enkf_localized_consistent (state-obs AND obs-obs taper; inflation = std factor on the analysis); --da-type pf: local particle filter ert_localisation.pf_localized (weights per node from the nearby data, tempered; parameters global)')
 ap.add_argument('--ic-field-sigma', type=float, default=0.0, help='[m] sd of a spatially correlated random field added to the initial head of each member (0 = off)')
 ap.add_argument('--ic-field-corr-len', type=float, default=1.0, help='[m] exponential correlation length of that field')
 ap.add_argument('--ic-sigma', type=float, default=None, help='override the sd of the per-layer ic prior (default make_scenarios.IC_SIGMA); use a small value with --ic-field-sigma')
@@ -138,9 +138,10 @@ DA_TYPE = {'pf': 'pf', 'esmda': 'esmda'}.get(args.da_type, 'enkf_Evensen2009')
 if (args.inflation_params != 1.0 or args.jitter_params > 0) and args.loc_length <= 0:
     print('WARNING: --inflation-params / --jitter-params are used only with --loc-length (the plain EnKF ignores them)')
 if args.loc_length > 0:
-    assert args.da_type == 'enkf', '--loc-length is for --da-type enkf (the pyCATHY localised filter)'
+    assert args.da_type in ('enkf', 'pf'), '--loc-length is for --da-type enkf (localised EnKF) or pf (local particle filter)'
     import ert_localisation as _EL0
-    DA_TYPE = _EL0.register()                               # consistent localisation (pyCATHY's own tapers only P_xo)
+    # enkf: consistent localisation (pyCATHY's own tapers only P_xo); pf: local weights per node, global parameters
+    DA_TYPE = _EL0.register() if args.da_type == 'enkf' else _EL0.register_pf()
 PARAM_BOUNDS_MODE = args.param_bounds
 MAX_SNAP_MIN = 30
 SAVE_PRIOR_FIGS = args.keep_prior_figs
