@@ -218,8 +218,9 @@ for _name, _tr in ARCHIE_TRANSF.items():                    # updated Archie par
         _tr_list[scenario_selected['per_name'].index(_name)] = _tr
 scenario_selected['transf_type'] = _tr_list
 list_parm2update = list(scenario_selected['listUpdateParm'])
-if USE_ESMDA and 'ic' not in list_parm2update:
-    list_parm2update.append('ic')       # the smoother never updates states: the initial condition is estimated as a parameter
+if USE_ESMDA and not any(k.startswith('ic') for k in list_parm2update):
+    # the smoother never updates states: the initial condition is estimated as a parameter (keys ic0..ic<ng-1>, one per layer group)
+    list_parm2update += [f'ic{_k}' for _k in range(len(MS.groups(CASE)[2]))]
 
 _da_tag = args.da_type
 da_name = run_name(CASE, SCENARIO, _da_tag, NENS, SEED, WITH_DA, BIASED, args.tag)
