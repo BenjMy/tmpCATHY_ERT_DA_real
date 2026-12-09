@@ -70,6 +70,11 @@ ap.add_argument('--esmda-iter', type=int, default=4, help='ES-MDA: number of ass
 ap.add_argument('--esmda-dtmax', type=float, default=60.0,
                 help='ES-MDA: DTMAX [s]; CATHY prints at the first step >= the survey time, so the lag is <= DTMAX')
 ap.add_argument('--esmda-alpha', choices=['constant', 'geometric'], default='geometric')
+ap.add_argument('--esmda-update-ic', type=int, default=1, choices=[0, 1],
+                help='ES-MDA: 1 = estimate the initial condition ic0..ic2 as parameters (default); 0 = keep the perturbed ic fixed at its prior '
+                     '(the N64 run pushed ic out of its bounds and the stiff members then stalled)')
+ap.add_argument('--threshold-rejected', type=float, default=30.0,
+                help='%% of rejected members above which the run aborts (default 30). ES-MDA drops a failed member for good at every iteration')
 ap.add_argument('--dry-run', action='store_true', help='ES-MDA only: build everything, print the plan and cost, simulate nothing')
 ap.add_argument('--nens', type=int, default=100)
 ap.add_argument('--seed', type=int, default=42)
@@ -218,7 +223,7 @@ for _name, _tr in ARCHIE_TRANSF.items():                    # updated Archie par
         _tr_list[scenario_selected['per_name'].index(_name)] = _tr
 scenario_selected['transf_type'] = _tr_list
 list_parm2update = list(scenario_selected['listUpdateParm'])
-if USE_ESMDA and not any(k.startswith('ic') for k in list_parm2update):
+if USE_ESMDA and args.esmda_update_ic and not any(k.startswith('ic') for k in list_parm2update):
     # the smoother never updates states: the initial condition is estimated as a parameter (keys ic0..ic<ng-1>, one per layer group)
     list_parm2update += [f'ic{_k}' for _k in range(len(MS.groups(CASE)[2]))]
 
@@ -238,7 +243,7 @@ if args.store_full == 'analysis':
     STORE_NODES = np.union1d(np.arange(0, len(_xyz), args.store_stride), np.r_[_truth['tdr_nodes'], _col]).astype(int).tolist()
 
 DA_CONFIG = DAConfig(
-    threshold_rejected=30,
+    threshold_rejected=args.threshold_rejected,
     mask_bad_ert=True,
     use_log_transformed_obs=USE_LOG_OBS,
     psi_bounds=PSI_BOUNDS,
