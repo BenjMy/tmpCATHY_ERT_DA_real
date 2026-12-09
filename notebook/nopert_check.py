@@ -61,6 +61,12 @@ for field in ('sw', 'psi'):
         print(f'  {label:13s} rmse over cycles: mean {np.nanmean(r):.3e} | max {np.nanmax(r):.3e} | last {r[-1]:.3e} '
               f'| max |err| {np.nanmax(np.abs(err[:, mask])):.3e}')
     print(f'  ensemble spread (members identical -> ~0): max {np.nanmax(spread):.2e}')
+    # error in time: non-zero already at cycle 0 -> the INITIAL CONDITION differs; zero first, then growing -> the flow (Ks, VGP, forcing, solver)
+    rows = [(i, t_s[i] / 3600.0, np.sqrt(np.nanmean(err[i, ok] ** 2)), np.sqrt(np.nanmean(err[i, ok & inbox] ** 2)) if (ok & inbox).any() else np.nan)
+            for i in range(len(t_s))]
+    print('  cycle   t [h]   rmse all   rmse ERT block')
+    for i, th, ra, rb in rows[:: max(1, len(rows) // 14)] + [rows[-1]]:
+        print(f'  {i:5d} {th:7.2f} {ra:10.3e} {rb:12.3e}')
     scale = np.nanstd(y[:, ok])
     print(f'  truth spatial/temporal sd {scale:.3e} -> relative rmse (all nodes, mean over cycles): '
           f'{np.nanmean(np.sqrt(np.nanmean(err[:, ok] ** 2, axis=1))) / scale:.2e}')
