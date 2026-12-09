@@ -63,7 +63,7 @@ def analyse(ks_prior, pred, sigma, names=None, inflate=1.0, verbose=True, n_null
         sdp = np.sqrt(np.diag(Cpost))
         corr = Cpost / np.outer(sdp, sdp)
         snr = np.abs(J) * sd0[None, :] / np.sqrt(var)[:, None]   # (nobs, p): data change for a 1-sd prior change / noise
-        out[label] = dict(ratio=sdp / sd0, corr=corr, snr_median=np.median(snr, 0), frac_snr_gt1=(snr > 1).mean(0),
+        out[label] = dict(ratio=sdp / sd0, corr=corr, snr=snr, snr_median=np.median(snr, 0), frac_snr_gt1=(snr > 1).mean(0),
                           n_eff=(snr ** 2).sum(0))
     out['res_sd_median'] = float(np.sqrt(np.median(res_var)))
     if not _null and n_null:
@@ -91,12 +91,70 @@ def analyse(ks_prior, pred, sigma, names=None, inflate=1.0, verbose=True, n_null
     return out
 
 
+def plot_identifiability(out, fname, title=''):
+    """Figure: (A) posterior/prior sd per group vs the null value, (B) posterior correlation, (C) distribution of the per-datum SNR."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    names = out['names']
+    p = len(names)
+    c1, c2, grey, ink, ink2 = '#257de0', '#f47230', '#8a8a8a', '#191919', '#666666'
+    has_snr = 'snr' in out['noise only']
+    fig, ax = plt.subplots(1, 3 if has_snr else 2, figsize=(13 if has_snr else 9.5, 3.9), constrained_layout=True)
+    # A
+    a = ax[0]
+    xs = np.arange(p)
+    w = 0.34
+    for j, (label, col) in enumerate((('noise only', c1), ('noise + nuisance', c2))):
+        o = out[label]
+        a.bar(xs + (j - 0.5) * w, o['ratio'], w * 0.9, color=col, label=label, zorder=2)
+        if 'null_ratio' in o:
+            for x0, nv in zip(xs + (j - 0.5) * w, o['null_ratio']):
+                a.plot([x0 - w * 0.45, x0 + w * 0.45], [nv, nv], color=ink, lw=2, zorder=3, solid_capstyle='butt')
+    a.plot([], [], color=ink, lw=2, label='null (shuffled members)')
+    a.axhline(1.0, color=grey, lw=0.8, ls=':')
+    a.set_xticks(xs); a.set_xticklabels(names)
+    a.set_ylabel('posterior sd / prior sd'); a.set_ylim(0, 1.15)
+    a.set_title('A  Constrained only if the bar is\nclearly below its black tick', fontsize=10, loc='left', color=ink)
+    a.legend(frameon=False, fontsize=8, loc='upper center', bbox_to_anchor=(0.5, -0.1), ncol=3, columnspacing=1.0, handlelength=1.2)
+    # B
+    b = ax[1]
+    C = out['noise + nuisance']['corr']
+    im = b.imshow(C, vmin=-1, vmax=1, cmap='RdBu_r')
+    for i in range(p):
+        for k in range(p):
+            b.text(k, i, f'{C[i, k]:.2f}', ha='center', va='center', fontsize=9, color='white' if abs(C[i, k]) > 0.6 else ink)
+    b.set_xticks(range(p)); b.set_xticklabels(names); b.set_yticks(range(p)); b.set_yticklabels(names)
+    b.set_title('B  Posterior correlation\n(|r| near 1: only a combination is identified)', fontsize=10, loc='left', color=ink)
+    # C
+    if has_snr:
+        c = ax[2]
+        snr = out['noise + nuisance']['snr']
+        bins = np.logspace(-3, 1, 60)
+        for k, col in zip(range(p), (c1, c2, '#00b894')):
+            c.hist(np.clip(snr[:, k], bins[0], bins[-1]), bins=bins, histtype='step', color=col, lw=1.6, label=names[k])
+        c.axvline(1.0, color=ink, lw=1, ls='--')
+        c.set_xscale('log'); c.set_xlabel('per-datum SNR (change for a 1-sd prior shift / noise)'); c.set_ylabel('number of data')
+        c.set_title('C  Most data sit left of SNR = 1', fontsize=10, loc='left', color=ink)
+        c.legend(frameon=False, fontsize=8)
+    for q in ax:
+        for sp in ('top', 'right'):
+            q.spines[sp].set_visible(False)
+    if title:
+        fig.suptitle(title, fontsize=10, color=ink2)
+    fig.savefig(fname, dpi=160)
+    plt.close(fig)
+    return fname
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('params_nc')
     ap.add_argument('--obs-err', type=float, default=10.0, help='relative ERT error [%%] assumed in that run (default 10)')
     ap.add_argument('--inflate', type=float, default=1.0, help='extra factor on the noise sd (e.g. 1.6 for chi2 = 2.6)')
     ap.add_argument('--linear-data', action='store_true', help='predictions are rhoa (not log10 rhoa): noise sd = err * |value|')
+    ap.add_argument('--plot', default=None, help='png of the figure (default: <params_nc without .nc>_identifiability.png); --no-plot to skip')
+    ap.add_argument('--no-plot', action='store_true')
     a = ap.parse_args()
     d = xr.open_dataset(a.params_nc)
     names = [v for v in d.data_vars if v.startswith('Ks')]
@@ -110,7 +168,10 @@ def main():
         sigma = a.obs_err / 100.0 * np.abs(pred.mean(1))
     else:
         sigma = LOG10E * a.obs_err / 100.0
-    analyse(ks0, pred, sigma, names=names, inflate=a.inflate)
+    out = analyse(ks0, pred, sigma, names=names, inflate=a.inflate)
+    if not a.no_plot:
+        f = a.plot or a.params_nc.replace('.nc', '') + f'_identifiability_oe{a.obs_err:g}_inf{a.inflate:g}.png'
+        print('figure:', plot_identifiability(out, f, title=f'{a.params_nc.split("/")[-1]} | obs-err {a.obs_err:g} % x {a.inflate:g}'))
 
 
 if __name__ == '__main__':
