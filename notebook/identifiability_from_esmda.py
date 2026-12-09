@@ -27,12 +27,16 @@ LOG10E = 0.4342944819
 
 
 def analyse(ks_prior, pred, sigma, names=None, inflate=1.0, verbose=True, n_null=5, _null=False):
+    # parameters whose name starts with 'Ks' are taken in log10, the others (VGP: SATCELL_VG, n_VG, thetar_VG) in their own units
     """ks_prior: (N, p) physical Ks; pred: (nobs, N); sigma: float or (nobs,) in the units of pred. Returns dict."""
     ks_prior = np.asarray(ks_prior, float)
     pred = np.asarray(pred, float)
     n, p = ks_prior.shape
-    names = names or [f'Ks{k}' for k in range(p)]
-    x = np.log10(ks_prior)
+    names = list(names or [f'Ks{k}' for k in range(p)])
+    x = np.array(ks_prior, float)
+    for k, nm in enumerate(names):
+        if nm.startswith('Ks'):
+            x[:, k] = np.log10(x[:, k])
     xc = x - x.mean(0)
     yc = pred - pred.mean(1, keepdims=True)                      # (nobs, N)
     beta, *_ = np.linalg.lstsq(xc, yc.T, rcond=None)             # (p, nobs)
@@ -157,7 +161,7 @@ def main():
     ap.add_argument('--no-plot', action='store_true')
     a = ap.parse_args()
     d = xr.open_dataset(a.params_nc)
-    names = [v for v in d.data_vars if v.startswith('Ks')]
+    names = [v for v in d.data_vars if d[v].dims == ('iteration', 'member') and not v.startswith('ic')]   # Ks*, VGP, Archie ...
     ks0 = np.stack([d[k].values[0] for k in names], axis=1)       # (member, p) prior draws
     pred = d['prediction'].values[0]                              # (obs, member) prior forward run
     ok = np.isfinite(pred).all(0) & np.isfinite(ks0).all(1)
