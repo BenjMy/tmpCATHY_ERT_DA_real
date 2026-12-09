@@ -680,6 +680,17 @@ if USE_ESMDA and not args.dry_run:
     # survey times only. Store those states as the sequential runs do (cycle c <-> atm_times[c]) so that nb8 scores them.
     from pyCATHY.DA.state_store import StateStore
     from pyCATHY.DA.esmda_cathy import state_rows_at_times
+    def _rows_near(df, times, early=1.0, late=2.0 * args.esmda_dtmax):
+        """Row of the first printed time in [t - early, t + late]. CATHY prints at the first step >= the requested time but a
+        member can land a fraction of a second BEFORE the stamp (the stamps carry a +1e-3 s offset), which state_rows_at_times rejects."""
+        idx = np.asarray(df.index, dtype=float)
+        rows = []
+        for t in times:
+            hit = np.flatnonzero((idx >= t - early) & (idx <= t + late))
+            if hit.size == 0:
+                raise ValueError(f'no printed time within [{t - early:.1f}, {t + late:.1f}] s; printed: {np.round(idx, 1).tolist()}')
+            rows.append(int(hit[0]))
+        return rows
     _chunks = os.path.join(_prj, simuDA.project_name + '_states')
     if os.path.isdir(_chunks):
         shutil.rmtree(_chunks)
@@ -692,7 +703,7 @@ if USE_ESMDA and not args.dry_run:
         _out = os.path.join(_prj, 'DA_Ensemble', f'cathy_{_m + 1}', simuDA.output_dirname)
         _dpsi = simuDA.read_outputs(filename='psi', path=_out)
         _dsw, _ = simuDA.read_outputs(filename='sw', path=_out)
-        _r_psi, _r_sw = state_rows_at_times(_dpsi, _rel), state_rows_at_times(_dsw, _rel)
+        _r_psi, _r_sw = _rows_near(_dpsi, _rel), _rows_near(_dsw, _rel)
         _psi_m[_m] = np.asarray(_dpsi.iloc[_r_psi].values, float)      # [survey, node]
         _sw_m[_m] = np.asarray(_dsw.iloc[_r_sw].values, float)
     _nn = next(iter(_psi_m.values())).shape[1]
