@@ -101,6 +101,9 @@ ap.add_argument('--esmda-alpha', choices=['constant', 'geometric'], default='geo
 ap.add_argument('--esmda-update-ic', type=int, default=1, choices=[0, 1],
                 help='ES-MDA: 1 = estimate the initial condition ic0..ic2 as parameters (default); 0 = keep the perturbed ic fixed at its prior '
                      '(the N64 run pushed ic out of its bounds and the stiff members then stalled)')
+ap.add_argument('--ic-halfwidth', type=float, default=None,
+                help='[m] tighten the bounds of ic to [min(prior mean) - h, max(prior mean) + h] (default: scenario bounds -5..-0.05). '
+                     'Useful with --esmda-update-ic 1: the smoother otherwise pushes ic far from its prior')
 ap.add_argument('--threshold-rejected', type=float, default=30.0,
                 help='%% of rejected members above which the run aborts (default 30). ES-MDA drops a failed member for good at every iteration')
 ap.add_argument('--dry-run', action='store_true', help='ES-MDA only: build everything, print the plan and cost, simulate nothing')
@@ -242,6 +245,10 @@ if args.ic_sigma is not None:
     _sg = scenario_selected['per_sigma'][_i_ic]
     scenario_selected['per_sigma'][_i_ic] = [args.ic_sigma] * len(_sg) if isinstance(_sg, list) else args.ic_sigma
 _ic_mean = scenario_selected['per_mean'][_i_ic]
+if args.ic_halfwidth is not None:
+    _m = np.atleast_1d(np.asarray(_ic_mean, dtype=float))
+    scenario_selected['per_bounds'][_i_ic] = dict(min=float(_m.min() - args.ic_halfwidth), max=float(min(_m.max() + args.ic_halfwidth, -0.05)))
+    print(f"ic bounds tightened to {scenario_selected['per_bounds'][_i_ic]}")
 IC_PRIOR_MEANS = list(_ic_mean) if isinstance(_ic_mean, list) else [_ic_mean] * _n_ic   # [m] per layer group (default: ic_true)
 
 _n_ent = len(scenario_selected['per_name'])
