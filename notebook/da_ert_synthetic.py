@@ -35,6 +35,34 @@ import warnings
 import numpy as np
 import pyvista as pv
 
+import re as _re
+
+
+class _DropBareRows:
+    """Drop the debug lines '<int> <float>' (one per layer, printed by the library while the ic prior is written)."""
+    _pat = _re.compile(r'^\s*\d+\s+-?\d+\.\d+(e[-+]?\d+)?\s*$')
+
+    def __init__(self, stream):
+        self._s, self._buf = stream, ''
+
+    def write(self, text):
+        self._buf += text
+        *lines, self._buf = self._buf.split('\n')
+        out = ''.join(ln + '\n' for ln in lines if not self._pat.match(ln))
+        return self._s.write(out) if out else 0
+
+    def flush(self):
+        if self._buf and not self._pat.match(self._buf):
+            self._s.write(self._buf)
+            self._buf = ''
+        self._s.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._s, name)
+
+
+sys.stdout = _DropBareRows(sys.stdout)
+
 import project_paths as _PP0                  # data_path.toml: [code].pycathy (clone of pycathy_wrapper) in sys.path
 _PP0.get().setup_sys_path()
 from pyCATHY.DA.cathy_DA import DA, dictObs_2pd
