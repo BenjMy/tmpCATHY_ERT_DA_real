@@ -46,14 +46,18 @@ IC_SIGMA, IC_BOUNDS = 0.5, (-5.0, -0.05)            # ic: one value per depth ra
 KS_PRIOR = os.environ.get("KS_PRIOR", "normal100")      # set KS_PRIOR=lognormal for the log-normal prior (untested)
 KS_SIGMA_LOG = float(os.environ.get("KS_SIGMA_LOG", "0.5"))
 VGP = ["SATCELL_VG", "n_VG", "thetar_VG"]
+KS_MERGE = os.environ.get("KS_MERGE", "")          # "AB": merge soil materials A and B in one parameter group (fewer, better-identified parameters)
 
 
 def groups(case):
     """(control, key, list of groups) ; a group is a list of layers (NC) or [zone, layers] (HC)."""
     mats = [list(LAYERS[m]) for m in "ABC"]
+    band = list(mats[0])                                  # compacted band (HC zone 2) keeps material A only
+    if KS_MERGE == "AB":                                  # one group for materials A+B (0-0.36 m); default: unchanged
+        mats = [mats[0] + mats[1], mats[2]]
     if case == "NC":
         return "material", "material_layers", mats
-    return "zone_material", "zone_material_layers", [[1, g] for g in mats] + [[2, mats[0]]]
+    return "zone_material", "zone_material_layers", [[1, g] for g in mats] + [[2, band]]
 
 
 def ic_groups():
