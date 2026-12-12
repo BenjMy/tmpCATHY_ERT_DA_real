@@ -46,6 +46,7 @@ IC_SIGMA, IC_BOUNDS = 0.5, (-5.0, -0.05)            # ic: one value per depth ra
 KS_PRIOR = os.environ.get("KS_PRIOR", "normal100")      # set KS_PRIOR=lognormal for the log-normal prior (untested)
 KS_SIGMA_LOG = float(os.environ.get("KS_SIGMA_LOG", "0.5"))
 VGP = ["SATCELL_VG", "n_VG", "thetar_VG"]
+ZONE_TIE = os.environ.get("ZONE_TIE", "1") != "0"      # HC: tie zone-2 rows below the band to the zone-1 B / C groups
 KS_MERGE = os.environ.get("KS_MERGE", "")          # "AB": merge soil materials A and B in one parameter group (fewer, better-identified parameters)
 
 
@@ -57,7 +58,14 @@ def groups(case):
         mats = [mats[0] + mats[1], mats[2]]
     if case == "NC":
         return "material", "material_layers", mats
-    return "zone_material", "zone_material_layers", [[1, g] for g in mats] + [[2, band]]
+    # zone 2 below the band (model_config 'zone2_fill_below') is a copy of zone 1 B and C in the truth: tie those rows to
+    # the zone-1 groups ([[1, 2], layers]) so the whole column follows the estimate. ZONE_TIE=0: leave them untouched.
+    tie = ZONE_TIE and bool(mc.get_case(case).get("zone2_fill_below"))
+    zgroups = []
+    for layers in mats:
+        in_band = bool(set(layers) & set(band))          # layers of the band (A): zone 2 has its own group there
+        zgroups.append([[1, 2] if (tie and not in_band) else 1, layers])
+    return "zone_material", "zone_material_layers", zgroups + [[2, band]]
 
 
 def ic_groups():
@@ -86,6 +94,7 @@ def group_values(case, name, biased):
     out = []
     for g in groups(case)[2]:
         zone, layers = (1, g) if case == "NC" else (g[0], g[1])
+        zone = zone[0] if isinstance(zone, (list, tuple)) else zone
         mat = next(m for m, ls in LAYERS.items() if layers[0] in ls)
         out.append(float(src[(zone, mat)][col]))
     return out
