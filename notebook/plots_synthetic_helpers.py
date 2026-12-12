@@ -197,7 +197,7 @@ def truth_of_parameter(name, scenario, soil_table, archie_truth):
     col = soil_table[SOIL_COLUMN[fam]].astype(float)
     if ctl == 'zone_material':
         z, layers = scenario['zone_material_layers'][g]
-        rows = [(int(z), l) for l in layers]
+        rows = [(int(zz), l) for zz in (z if isinstance(z, (list, tuple)) else [z]) for l in layers]   # a group may span zones
     elif ctl == 'material':
         zones = soil_table.index.get_level_values(0).unique()
         rows = [(z, l) for z in zones for l in scenario['material_layers'][g]]

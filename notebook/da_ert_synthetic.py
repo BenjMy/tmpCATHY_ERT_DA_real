@@ -374,7 +374,7 @@ for _i, _n in enumerate(scenario_selected['per_name']):
     for _g, _nv in enumerate(_nom):
         if _ctl == 'zone_material':
             _z, _ls = scenario_selected['zone_material_layers'][_g]
-            _rows = [(int(_z), l) for l in _ls]
+            _rows = [(int(_zz), l) for _zz in (_z if isinstance(_z, (list, tuple)) else [_z]) for l in _ls]   # a group may span zones
         else:
             _rows = [(z, l) for z in _soil_table.index.get_level_values(0).unique()
                      for l in scenario_selected['material_layers'][_g]]
