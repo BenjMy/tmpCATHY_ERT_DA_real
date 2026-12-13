@@ -694,7 +694,7 @@ pyCATHY must be imported **from the clone** (`python -c "import pyCATHY; print(p
 ### Results (Ks only, no ic field, obs-err 5)
 | Case, run | Misfit (prior -> final) | Ks result vs truth | Identified (post/prior sd below the shuffled null) |
 |---|---|---|---|
-| NC, 3 groups, N64 | 2.6-> ~1.2 | Ks0 x1.01, Ks1 x0.94, Ks2 x0.64 | Ks0, Ks1; Ks2 (0.36-2 m) not; ensemble collapsed (sd/prior 0.01-0.11) |
+| NC, 3 groups, N64 | not recorded here (to add from the run log) | Ks0 x1.01, Ks1 x0.94, Ks2 x0.64 | Ks0, Ks1; Ks2 (0.36-2 m) not; ensemble collapsed (sd/prior 0.01-0.11) |
 | NC, 2 groups (`KS_MERGE=AB`), N64 | 2.44 -> 1.26 | A+B x1.0, C x0.59 | A+B yes, C weakly; sd/prior 0.26-0.28 (less collapse) |
 | HC, 4 groups, N16 | 3.17 -> 1.27 | A x0.97, B x1.21, C x0.79, band x0.98 | A and B yes; C and band only as a combination (correlation -0.99) |
 | NC, VGP + Ks, N16 | 11.5 -> 1.48 | Ks x1.2-2.3 | too few members for 12 parameters (saturated regression) |
