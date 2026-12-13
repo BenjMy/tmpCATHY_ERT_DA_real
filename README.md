@@ -757,25 +757,33 @@ Verdicts need >= 3 seeds, the same sign in each seed and a mean larger than the 
 sequential filters; ES-MDA is not wired in (`hyp_specs.py` does not know it). H1-H5 results on **HC parameters** made before
 2026-12-12 used the soil writer that never wrote the updates (see Findings): redo them.
 
-### Per-run checks (planned, not implemented yet)
-The hypothesis tests compare variants. A run also needs its own **health check**, run automatically at the end of every run (any
-case, DA type, number of surveys) and stored with the run in the registry as PASS / WARN / FAIL. Each item below would have caught a
-problem found in this study:
+### Per-run checks (`notebook/run_checks.py`, ES-MDA implemented)
+The hypothesis tests compare variants. A run also needs its own **health check** (PASS / WARN / FAIL), from the files it already wrote.
+Each check exists because of a problem found in this study:
 
-| Check | Catches |
-|---|---|
-| valid members per iteration >= 90 %; no abort | CATHY stalls, bounds reflecting |
-| the member soil files differ (hash), and the ensemble predictions change between ES-MDA iterations | **the HC soil-write bug** (identical predictions, misfit stuck at 1.208) |
-| reduced chi-square at the true noise: prior, final, and its change over iterations | an unestimable error source (ic field, 16 % floor), a flat misfit |
-| posterior sd / prior sd, and distance of the truth in posterior sd | ensemble collapse (truth 3-10 sd away) |
-| forward-only identifiability (`identifiability_from_esmda.py`): post/prior against the shuffled null, correlations | parameters the data cannot constrain |
-| members >> parameters (saturated regression) | meaningless identifiability (N16 with 12 parameters) |
-| open loop and DA coverage against `cov_target` | over / under-dispersed ensembles |
-| hold-out surveys (after the calibration period): chi-square and state error on surveys not assimilated | calibration that does not predict |
-| `--no-perturb` set-up check against the truth | structural mismatch between truth and forward model |
+| Check | Catches | Status |
+|---|---|---|
+| `valid_members` >= 90 % | CATHY stalls, bounds reflecting | done |
+| `members_differ` | prior members identical (perturbation never reached the model) | done |
+| `update_reaches`: predictions change between iterations although the parameters do | **the HC soil-write bug** (identical predictions, misfit stuck at 1.208) | done |
+| `soil_files`: member soil files differ (hash of `DA_Ensemble/cathy_*/input/soil`) | same bug, from the files | done |
+| `misfit_level`, `misfit_trend` | an unestimable error source (ic field, ~16 % floor); a flat or rising misfit | done |
+| `collapse`: posterior sd / prior sd | ensemble collapse (the sd is then not an uncertainty) | done |
+| `members_vs_params` >= 3 x parameters | saturated regression, meaningless identifiability (N16, 12 parameters) | done |
+| `truth_distance` (`--truth Ks0=2.1e-6,...`) | overconfident posterior | done |
+| open loop and DA coverage against `cov_target` | over / under-dispersed ensembles | planned |
+| hold-out surveys (not assimilated): chi-square and state error | calibration that does not predict | planned (needs `--n-val`) |
+| `--no-perturb` set-up check against the truth | structural truth / forward-model mismatch | planned (`nopert_check.py` exists) |
+| EnKF / PF runs (no `_params.nc`) | | planned |
 
-Planned entry point: `notebook/run_checks.py <run>` (also callable from `da_ert_synthetic.py` at the end of a run), with one
-`checks.json` per run and a one-line summary in `registry/runs_registry.csv`.
+```bash
+cd notebook
+python run_checks.py ../simulations/<run>/<run>_params.nc --truth Ks0=2.5e-6,Ks1=3.3e-6,Ks2=1.0e-6,Ks3=3.0e-7
+python run_checks.py nofield_oe5_hc16          # any part of a run name is looked up in ../simulations
+python -m pytest tests/test_run_checks.py -q   # each check fires on the problem it was written for
+```
+Writes `<run>_checks.json` next to `_params.nc`; the exit code is 1 on any FAIL. The thresholds (`THRESH` in `run_checks.py`) are first
+guesses to set from your own runs. Not yet called automatically at the end of `da_ert_synthetic.py` nor written to the registry.
 
 ---
 
