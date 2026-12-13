@@ -729,6 +729,56 @@ HC VGP + Ks (running at N24), seeds 7 and 11, identified-combination output (`--
 
 ---
 
+## Hypothesis framework and per-run checks
+
+### Hypothesis framework (exists; EnKF / PF only)
+Tests that **compare variants over several seeds** and give a verdict (BETTER / WORSE / INCONCLUSIVE). One script triple per
+hypothesis in `notebook/`: `run_hyp<n>.py` -> `summarise_hyp<n>.py` -> `plot_hyp<n>.py`; shared code in `hyp_specs.py` / `hyp_common.py`;
+results in `<simulations>_hyp/` (path from `data_path.toml`). Full documentation: `notebook/README_unbiased_collapse_study.md`.
+
+| Hyp | Question |
+|---|---|
+| H1 | Is the unbiased prior centred, and is the open loop calibrated? |
+| H2 | EnKF against PF |
+| H3 | Scenario ladder `ic` > `ic_Ks_upd` > `ic_VGP_Ks_upd` > `full_upd`: the first rung that loses calibration |
+| H4 | Initial-condition prior: per layer group, one scalar, or spatial |
+| H5 | Collapse remedies: N, inflation, jitter, localisation, obs-error |
+
+```bash
+cd notebook
+python run_all_hypotheses.py --list                  # hypotheses and variants
+python run_hyp2.py --dry-run                         # what would run, finished or not; creates nothing
+python run_hyp2.py --preset quick                    # N16, 5 surveys, 1 seed (indicative)
+python run_hyp2.py                                   # standard: N32, 10 surveys, seeds 1 2 3
+python summarise_hyp2.py && python plot_hyp2.py      # verdict, report.md, figures
+python -m pytest tests/test_hyp_framework.py         # no CATHY needed
+```
+Verdicts need >= 3 seeds, the same sign in each seed and a mean larger than the seed-to-seed sd. **Limits:** written for the
+sequential filters; ES-MDA is not wired in (`hyp_specs.py` does not know it). H1-H5 results on **HC parameters** made before
+2026-12-12 used the soil writer that never wrote the updates (see Findings): redo them.
+
+### Per-run checks (planned, not implemented yet)
+The hypothesis tests compare variants. A run also needs its own **health check**, run automatically at the end of every run (any
+case, DA type, number of surveys) and stored with the run in the registry as PASS / WARN / FAIL. Each item below would have caught a
+problem found in this study:
+
+| Check | Catches |
+|---|---|
+| valid members per iteration >= 90 %; no abort | CATHY stalls, bounds reflecting |
+| the member soil files differ (hash), and the ensemble predictions change between ES-MDA iterations | **the HC soil-write bug** (identical predictions, misfit stuck at 1.208) |
+| reduced chi-square at the true noise: prior, final, and its change over iterations | an unestimable error source (ic field, 16 % floor), a flat misfit |
+| posterior sd / prior sd, and distance of the truth in posterior sd | ensemble collapse (truth 3-10 sd away) |
+| forward-only identifiability (`identifiability_from_esmda.py`): post/prior against the shuffled null, correlations | parameters the data cannot constrain |
+| members >> parameters (saturated regression) | meaningless identifiability (N16 with 12 parameters) |
+| open loop and DA coverage against `cov_target` | over / under-dispersed ensembles |
+| hold-out surveys (after the calibration period): chi-square and state error on surveys not assimilated | calibration that does not predict |
+| `--no-perturb` set-up check against the truth | structural mismatch between truth and forward model |
+
+Planned entry point: `notebook/run_checks.py <run>` (also callable from `da_ert_synthetic.py` at the end of a run), with one
+`checks.json` per run and a one-line summary in `registry/runs_registry.csv`.
+
+---
+
 ## Status and limits
 - This branch was checked with unit tests (pytest, stubs for pyCATHY/pyGIMLi) and `py_compile`/`bash -n`;
   **no CATHY/pyGIMLi run was done with these changes**. Run `python notebook/project_paths.py` and a small
