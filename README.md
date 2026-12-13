@@ -677,6 +677,58 @@ folder `figures_nb8/`, are unchanged.
 
 ---
 
+## Findings so far (NC vs HC, ES-MDA twin experiments)
+
+Synthetic twin, ERT block only (x 1.9-3.1, y 1.9-3.1, z -1.2-0.1 m), 5 % noise, `--prior-bias none`, 10 surveys (first 27.6 h).
+Status as of 2026-12-13; every number below comes from one seed (42) and N = 16-64, so treat them as indications.
+
+### What was fixed on the way (these invalidate older results)
+| Problem | Effect | Fix |
+|---|---|---|
+| `--ic-field-sigma 0.5`: a random spatial initial-head field in every member | ES-MDA cannot estimate it (its `ic` parameters are layer-constant): a ~16 % misfit floor and Ks biased x1.4-1.9 | run ES-MDA **without** `--ic-field-sigma` and with the true `--obs-err 5` |
+| HC (`zone_material`): soil rows of zone 2 below the band belonged to no group | the soil file of every member was **never rewritten**: HC parameter updates never reached CATHY (identical predictions at all iterations, misfit stuck at 1.208) | pyCATHY (branch `feature/eta-assimilation-improvements`): a (zone, layer) row in no group now raises; `update_soil()` refuses missing values; a group may span zones (`[[1, 2], layers]`); `make_scenarios.py` ties the zone-2 B / C rows to the zone-1 groups (`ZONE_TIE=0` disables it). **All HC parameter results made before this are void**; NC is unaffected |
+| `--esmda-update-ic`, `--threshold-rejected`, `--ic-halfwidth`, posterior-state rows near the print time | aborts of ES-MDA runs | options and fixes in `da_ert_synthetic.py` |
+
+pyCATHY must be imported **from the clone** (`python -c "import pyCATHY; print(pyCATHY.__file__)"` must print the `pycathy_wrapper` path); an older installed copy rejects the HC groups with `TypeError: int() ... list`.
+
+### Results (Ks only, no ic field, obs-err 5)
+| Case, run | Misfit (prior -> final) | Ks result vs truth | Identified (post/prior sd below the shuffled null) |
+|---|---|---|---|
+| NC, 3 groups, N64 | 2.6-> ~1.2 | Ks0 x1.01, Ks1 x0.94, Ks2 x0.64 | Ks0, Ks1; Ks2 (0.36-2 m) not; ensemble collapsed (sd/prior 0.01-0.11) |
+| NC, 2 groups (`KS_MERGE=AB`), N64 | 2.44 -> 1.26 | A+B x1.0, C x0.59 | A+B yes, C weakly; sd/prior 0.26-0.28 (less collapse) |
+| HC, 4 groups, N16 | 3.17 -> 1.27 | A x0.97, B x1.21, C x0.79, band x0.98 | A and B yes; C and band only as a combination (correlation -0.99) |
+| NC, VGP + Ks, N16 | 11.5 -> 1.48 | Ks x1.2-2.3 | too few members for 12 parameters (saturated regression) |
+
+- The old ES-MDA runs with the ic field are biased and should not be quoted.
+- Only combinations of the deeper layers (and the compacted band) are constrained; the top layers (0-0.36 m) are.
+  The posterior sd is far too small (truth 3-10 sd away): use the scatter between runs, not the sd.
+- Signal strength (`notebook/signal_nc_vs_hc.py`, tracked truth data): 36-62 % of the time-lapse ERT data change by more than
+  2 sqrt(2) x 5 %; the HC signal fades faster and has 2.3 x fewer usable quadrupoles. TDR: the top 15 cm wets less in HC
+  (dtheta 0.066 vs 0.115) and the deeper layers wet more. The NC/HC contrast exists in the raw data.
+- Sequential filters (EnKF, PF) restart CATHY at every window; the truth does not, which gives a ~0.03 sw structural error in
+  the ERT block (`notebook/nopert_check.py`). Earlier EnKF/PF HC parameter results use the same soil writer as the bug above.
+
+### Tools added
+`notebook/identifiability_from_esmda.py` (forward-only linear identifiability: cross-fitted regression, null calibration by
+shuffling members, posterior correlation, per-datum SNR; test `tests/test_identifiability.py`),
+`notebook/nopert_check.py`, `notebook/signal_nc_vs_hc.py`, `KS_MERGE=AB`, `ZONE_TIE`, `RECOMMENDATIONS_NC_vs_HC.md` (plan).
+
+### Reproduce
+```bash
+cd notebook
+python da_ert_synthetic.py --case HC --scenario ic_Ks_upd --da-type esmda --esmda-update-ic 0 --esmda-alpha constant \
+  --esmda-iter 3 --nens 16 --n-times 10 --obs-err 5 --threshold-rejected 40 --prior-bias none --ic-sigma 0.05 --tag nofield_oe5_hc16
+python plots_synthetic.py --case HC --runs SYN_HC_ic_Ks_upd_esmda_N16_s42_unbiased_nofield_oe5_hc16 --debug
+python identifiability_from_esmda.py ../simulations/<run>/<run>_params.nc --obs-err 5
+```
+Cost (your workstation, N16, HC): about 1.5-2 h per ES-MDA pass (3 updates + a final run).
+
+### Open
+HC VGP + Ks (running at N24), seeds 7 and 11, identified-combination output (`--n-eff`), a **validation period** (surveys after
+27.6 h held out from the calibration), an NC/HC contrast from the inverted ERT without parameter estimation.
+
+---
+
 ## Status and limits
 - This branch was checked with unit tests (pytest, stubs for pyCATHY/pyGIMLi) and `py_compile`/`bash -n`;
   **no CATHY/pyGIMLi run was done with these changes**. Run `python notebook/project_paths.py` and a small
