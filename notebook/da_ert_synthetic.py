@@ -644,6 +644,7 @@ run_meta['solver'] = dict(truth=_solver_truth, da=dict(DTMAX=_dtmax, DELTAT=_del
 if USE_ESMDA:                                               # state at the survey time = first printed step within 2 x DTMAX
     import pyCATHY.DA.esmda_cathy as _EC
     _EC.PRINT_LAG_TOL = 2.0 * _dtmax
+    _EC.PRINT_EARLY_TOL = 1.0                               # CATHY may print a few 0.01 s BEFORE the survey time (perturbed VGP)
 
 # =============================================================================
 # 6. Run the filter
