@@ -139,6 +139,10 @@ ap.add_argument('--tag', default='', help='suffix of the run name')
 ap.add_argument('--n-times', type=int, default=0,
                 help="quick test: assimilate only the first N survey times and stop the model there (0 = all surveys). "
                      "The run name does not carry N: pass --tag (run_study.py does) so the registry keeps it apart")
+ap.add_argument('--n-val', type=int, default=0,
+                help="validation period (ES-MDA only, needs --n-times N): the model runs through the N + n_val first surveys, the "
+                     "update assimilates only the first N and the posterior run is scored on the n_val HELD-OUT ones (reduced "
+                     "chi-square of the ERT predictions -> run_meta esmda.holdout, params.nc holdout_misfit). 0 = no validation")
 ap.add_argument('--store-full', choices=['all', 'analysis'], default='all',
                 help="states stored: every node at every cycle ('all') or every node only at the survey cycles, probes / profile / "
                      "sample elsewhere ('analysis'; for HC, needs the truth)")
@@ -210,8 +214,9 @@ else:
     assert os.path.isfile(ERT_SCHEDULE_FILE), f"schedule not found: {os.path.abspath(ERT_SCHEDULE_FILE)}"
     INFILTRATION_START = ES.load_infiltration_start(SITE_PARAMS, COMP_LEVEL)
     ERT_TIMES_H = ES.times_h_since_irrigation(ES.read_schedule_2023(ERT_SCHEDULE_FILE, COMP_LEVEL), INFILTRATION_START)
+assert not args.n_val or (args.n_times and args.da_type == 'esmda'), "--n-val needs --da-type esmda and --n-times N (N = surveys assimilated)"
 if args.n_times:                                            # quick test: first N surveys, the model stops at the last one
-    ERT_TIMES_H = MC.first_n_surveys(ERT_TIMES_H, args.n_times)
+    ERT_TIMES_H = MC.first_n_surveys(ERT_TIMES_H, args.n_times + args.n_val)
     MC.set_t_end(0.0)
     print(f"QUICK TEST: first {len(ERT_TIMES_H)} survey times only (last at {max(ERT_TIMES_H.values()):.2f} h since irrigation)")
 _prob = ES.check_schedule(ERT_TIMES_H, IRR_START_HOUR)
@@ -490,6 +495,7 @@ ERT_SKIP_FAILED = True
 _filt_dir = os.path.join(path2prj, 'ert_filtered_' + da_name)
 os.makedirs(_filt_dir, exist_ok=True)
 _filtered, _kept_stamps, _kept_times, _skipped = [], [], [], []
+_TRAIN_NAMES = {os.path.basename(f) for f in ert_files[:args.n_times]}   # time-ordered: the first n_times are assimilated
 for f, _ts, _at in zip(ert_files, obs_stamps, assim_times):
     dst = os.path.join(_filt_dir, os.path.basename(f))
     n_valid, n_tot = filter_tldat(f, dst, min_abs_r=ERT_MIN_ABS_R)
@@ -510,7 +516,16 @@ for f, _ts, _at in zip(ert_files, obs_stamps, assim_times):
     _kept_stamps.append(_ts)
     _kept_times.append(_at)
 ert_files, obs_stamps, assim_times = [os.path.abspath(f) for f in _filtered], _kept_stamps, _kept_times
-run_meta['surveys_assimilated'] = [os.path.basename(f) for f in ert_files]
+N_TRAIN = len(ert_files)                                    # surveys the update sees
+if args.n_val:
+    # the survey list is time-ordered: the first args.n_times (before the forward test) are assimilated, the rest held out
+    N_TRAIN = sum(1 for f in ert_files if os.path.basename(f) in _TRAIN_NAMES)
+    assert 0 < N_TRAIN < len(ert_files), f"validation split: {N_TRAIN} assimilated of {len(ert_files)} surveys kept"
+    run_meta['surveys_heldout'] = [os.path.basename(f) for f in ert_files[N_TRAIN:]]
+    run_meta['surveys_assimilated'] = [os.path.basename(f) for f in ert_files[:N_TRAIN]]
+    print(f"VALIDATION PERIOD: assimilating {N_TRAIN} surveys, {len(ert_files) - N_TRAIN} held out")
+if not args.n_val:
+    run_meta['surveys_assimilated'] = [os.path.basename(f) for f in ert_files]
 run_meta['surveys_skipped'] = _skipped
 assert ert_files, "every survey failed the forward test"
 
@@ -648,13 +663,18 @@ try:
         _res = simuDA.run_DA_esmda(
             dict_obs=dict_obs, list_parm2update=list_parm2update, dict_parm_pert=var_per_dict_stacked,
             list_assimilated_obs='all', config=ESMDA_CONFIG, parallel=not args.no_parallel,
-            da_config=DA_CONFIG, dry_run=args.dry_run)
+            da_config=DA_CONFIG, dry_run=args.dry_run, n_assimilate=N_TRAIN if args.n_val else None)
         if args.dry_run:
             run_meta['status'] = 'dry_run'
             print('[ES-MDA] DRY RUN - nothing simulated')
         else:
             run_meta['esmda']['misfit_history'] = [float(v) for v in _res.misfit_history]
             run_meta['esmda']['members_kept'] = int(_res.valid.sum())
+            if getattr(_res, 'holdout', None):
+                run_meta['esmda']['holdout'] = _res.holdout
+                run_meta['esmda']['n_train_surveys'] = N_TRAIN
+                print('[VALIDATION] held-out reduced chi-square per survey:', [round(v, 3) for v in _res.holdout['misfit']],
+                      '| all:', round(_res.holdout['misfit_all'], 3), '| training final:', round(float(_res.misfit_history[-1]), 3))
             run_meta['status'] = 'finished'
     else:
         simuDA.run_DA_sequential(

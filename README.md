@@ -795,3 +795,20 @@ guesses to set from your own runs. Not yet called automatically at the end of `d
   HC and most parameter scenarios were not.
 - `data/` and `notebook/logs/` contain large tracked files (3 x `duckdb.exe`, run logs); see the storage
   notes in `notebook/synthetic_twin_plan.md` section 16 for the lighter DA output options.
+
+## Validation period (ES-MDA, `--n-val`)
+
+Calibrate on the first `--n-times N` surveys, hold out the next `--n-val` surveys, never shown to the update:
+
+```
+python da_ert_synthetic.py --case NC --scenario ic_Ks_upd --da-type esmda --esmda-update-ic 0 --esmda-alpha constant \
+   --esmda-iter 4 --nens 16 --n-times 10 --n-val 13 --obs-err 5 --threshold-rejected 40 --prior-bias none --ic-sigma 0.05 --tag val_nc16
+```
+
+The model runs through all N + n_val surveys at every pass (cost grows accordingly); the last (posterior) forward run is scored on the held-out surveys:
+reduced chi-square per survey and overall (same definition, masks and log10 transform as the training misfit), stored in `run_meta.json`
+(`esmda.holdout`) and `<run>_params.nc` (`holdout_misfit`, `holdout_time`). `run_checks.py` then reports `holdout_misfit`
+(held-out / final training chi-square: WARN >= 1.5, FAIL >= 3). Not yet done: held-out state errors against the truth in `plots_synthetic.py`
+(the states of all surveys are stored; `run_meta.esmda.n_train_surveys` marks the split).
+
+The generic checks, comparison rules, identifiability and a simulator-free toy twin live in `da_diagnostics/` (own README, tests, examples).
