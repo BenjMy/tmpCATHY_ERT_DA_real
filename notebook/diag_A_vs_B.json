@@ -1,0 +1,512 @@
+{
+ "name": "SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10",
+ "files": {
+  "issues": "/home/z0272571a@campus.csic.es/Nextcloud/BenCSIC/Codes/BenjMy/tmpCATHY_ERT_DA_real/simulations/SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10/SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10_issues.log",
+  "rejections": "/home/z0272571a@campus.csic.es/Nextcloud/BenCSIC/Codes/BenjMy/tmpCATHY_ERT_DA_real/simulations/SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10/SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10_rejections.json",
+  "run": "/home/z0272571a@campus.csic.es/Nextcloud/BenCSIC/Codes/BenjMy/tmpCATHY_ERT_DA_real/simulations/SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10/SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10_run.json",
+  "ert": "/home/z0272571a@campus.csic.es/Nextcloud/BenCSIC/Codes/BenjMy/tmpCATHY_ERT_DA_real/simulations/SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10/SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10_ERT_checks.json",
+  "states": "/home/z0272571a@campus.csic.es/Nextcloud/BenCSIC/Codes/BenjMy/tmpCATHY_ERT_DA_real/simulations/SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10/SYN_NC_full_upd_pf_N32_s1_unbiased_icLayer_n10_states"
+ },
+ "da_type": "pf",
+ "nens": 32,
+ "sections": [
+  {
+   "title": "1  status",
+   "items": [
+    {
+     "level": "ok",
+     "text": "library status finished, 10 cycles"
+    }
+   ]
+  },
+  {
+   "title": "2  genealogy and weights",
+   "items": [
+    {
+     "level": "BAD",
+     "text": "\"extreme weight concentration\" 10 times, cycles 0-9: the weights are degenerate"
+    },
+    {
+     "level": "BAD",
+     "text": "\"very low N_eff\" 10 times, cycles 0-9: the weights are degenerate"
+    },
+    {
+     "level": "BAD",
+     "text": "3 distinct founders left of N=32 (ESS 1.8), resampled at 10 of 10 analysis cycles; mean spread of psi 0.479 -> nan m (first before / last after the analysis)"
+    }
+   ]
+  },
+  {
+   "title": "3  dead members",
+   "items": [
+    {
+     "level": "WARN",
+     "text": "3 member(s) rejected: [15, 18, 19] (cycle(s) [1], stage after_run)"
+    },
+    {
+     "level": "info",
+     "text": "CATHY stopped at 92-95 % of the window: it did not converge (time step collapse?), look at the parameters of these members"
+    },
+    {
+     "level": "BAD",
+     "text": "members [15, 18, 19] still have NaN parameters up to cycle 10: dead slots are not refilled, the real ensemble is 29 of 32"
+    }
+   ]
+  },
+  {
+   "title": "4  parameters",
+   "items": [
+    {
+     "level": "BAD",
+     "text": "11 of 15 updated parameters lost >= 60 % of their spread: SATCELL_VG1 71 %, SATCELL_VG2 77 %, thetar_VG0 78 %, thetar_VG2 77 %, n_VG0 77 %, n_VG1 74 %, n_VG2 70 %, a_Archie 89 %, Ks0 95 %, Ks1 68 %, Ks2 91 %"
+    },
+    {
+     "level": "BAD",
+     "text": "6 parameters end >= 3 final SDs from the truth (nominal = truth): SATCELL_VG1 +5.7, thetar_VG1 +3.5, thetar_VG2 +3.1, n_VG0 -3.8, Ks0 -11.4, Ks2 -5.7 -> confident and wrong"
+    },
+    {
+     "level": "WARN",
+     "text": "negative analysed values for strictly positive parameters before the reflection (Ks2 min -4.34e-07): they are perturbed in linear space; use log space (Ks, thetar, a_Archie...)"
+    },
+    {
+     "level": "WARN",
+     "text": "reflection messages whose values before and after are identical (the log prints the same list): SATCELL_VG0 (max 0.4989), SATCELL_VG1 (max 0.4969), SATCELL_VG2 (max 0.4952), a_Archie (max 0.2291). Check that the bound printed is the one that acts (values piling up just below a round number, e.g. 0.5, point to another bound)"
+    }
+   ]
+  },
+  {
+   "title": "5  ERT data space",
+   "items": [
+    {
+     "level": "ok",
+     "text": "data-space spread / misfit (rel. spread / (ln10 x log10 misfit)), median over cycles 1.72 [1.24-1.94]: about the size of the misfit, so the data are fitted with a spread that is not collapsed there"
+    },
+    {
+     "level": "WARN",
+     "text": "first mode carries >= 80 % of the ensemble variance in 90 % of the cycles (range 0.57-0.97): the many ERT data are largely redundant; a PF multiplies them as if independent (weight collapse) and they constrain one combination of parameters, not the depth profile"
+    },
+    {
+     "level": "WARN",
+     "text": "RMS normalised innovation 0.19-0.61 (expect ~1; < 1 = obs error larger than the misfit, > 1 = smaller)"
+    },
+    {
+     "level": "WARN",
+     "text": "members used in the ERT analysis: 32 at cycle 0, 29 later (N = 32)"
+    },
+    {
+     "level": "info",
+     "text": "forward ERT checks failed for 111 member-cycles (|rhoa| outside the model range at a few quadrupoles): mostly near-zero potentials, check `rhoa_implausible` if it grows"
+    }
+   ]
+  }
+ ],
+ "parameters": [
+  {
+   "par": "SATCELL_VG0",
+   "contraction": 0.42549342089360087,
+   "offset_final_sd": 2.276649839062636,
+   "offset_prior_sd": 1.3079503108630093,
+   "final_mean": 0.5666920163658983,
+   "final_sd": 0.0556484419308246,
+   "nominal": 0.44,
+   "at_bound": 0.0
+  },
+  {
+   "par": "SATCELL_VG1",
+   "contraction": 0.7083669601765633,
+   "offset_final_sd": 5.6628577448331034,
+   "offset_prior_sd": 1.6514764182133692,
+   "final_mean": 0.5649564712518736,
+   "final_sd": 0.03266133100741077,
+   "nominal": 0.38,
+   "at_bound": 0.0
+  },
+  {
+   "par": "SATCELL_VG2",
+   "contraction": 0.7747372800590769,
+   "offset_final_sd": 2.323784488007987,
+   "offset_prior_sd": 0.5234620143252044,
+   "final_mean": 0.4569417280233332,
+   "final_sd": 0.024503876464097248,
+   "nominal": 0.4,
+   "at_bound": 0.0
+  },
+  {
+   "par": "thetar_VG0",
+   "contraction": 0.7751120005057074,
+   "offset_final_sd": -2.250130268935418,
+   "offset_prior_sd": -0.5060272947824407,
+   "final_mean": 0.03204319711191236,
+   "final_sd": 0.0035361521054743947,
+   "nominal": 0.04,
+   "at_bound": 0.0
+  },
+  {
+   "par": "thetar_VG1",
+   "contraction": 0.5366250889375397,
+   "offset_final_sd": 3.50244577232088,
+   "offset_prior_sd": 1.6229454982502776,
+   "final_mean": 0.08818402690256723,
+   "final_sd": 0.006619382114574307,
+   "nominal": 0.065,
+   "at_bound": 0.0
+  },
+  {
+   "par": "thetar_VG2",
+   "contraction": 0.7652095453534791,
+   "offset_final_sd": 3.082085902090669,
+   "offset_prior_sd": 0.7236443502115008,
+   "final_mean": 0.08183967501557726,
+   "final_sd": 0.0038414487433805974,
+   "nominal": 0.07,
+   "at_bound": 0.0
+  },
+  {
+   "par": "n_VG0",
+   "contraction": 0.7683689464153161,
+   "offset_final_sd": -3.776483153515516,
+   "offset_prior_sd": -0.8747507716936088,
+   "final_mean": 1.3366584746407006,
+   "final_sd": 0.01677262224785376,
+   "nominal": 1.4,
+   "at_bound": 0.0
+  },
+  {
+   "par": "n_VG1",
+   "contraction": 0.7406788132302909,
+   "offset_final_sd": 2.8078676312972433,
+   "offset_prior_sd": 0.728139566440253,
+   "final_mean": 1.4661407494164649,
+   "final_sd": 0.016432665451237026,
+   "nominal": 1.42,
+   "at_bound": 0.0
+  },
+  {
+   "par": "n_VG2",
+   "contraction": 0.6987314308822892,
+   "offset_final_sd": 1.376016478936162,
+   "offset_prior_sd": 0.41455051569148815,
+   "final_mean": 1.4278546687054579,
+   "final_sd": 0.020242976106647492,
+   "nominal": 1.4,
+   "at_bound": 0.0
+  },
+  {
+   "par": "a_Archie",
+   "contraction": 0.8943260409834619,
+   "offset_final_sd": 2.788552604242114,
+   "offset_prior_sd": 0.2946773936161416,
+   "final_mean": 0.3235538692989662,
+   "final_sd": 0.008446629001416229,
+   "nominal": 0.3,
+   "at_bound": 0.0
+  },
+  {
+   "par": "m_Archie",
+   "contraction": 0.045197742884840464,
+   "offset_final_sd": -1.2351709714365338,
+   "offset_prior_sd": -1.1793440314507266,
+   "final_mean": 1.5149816699204308,
+   "final_sd": 0.14979167609840147,
+   "nominal": 1.7,
+   "at_bound": 0.0
+  },
+  {
+   "par": "n_Archie",
+   "contraction": -0.25185410223919735,
+   "offset_final_sd": 0.8580942776303202,
+   "offset_prior_sd": 1.074208841559497,
+   "final_mean": 1.8792082866785444,
+   "final_sd": 0.2088445190118726,
+   "nominal": 1.7,
+   "at_bound": 0.0
+  },
+  {
+   "par": "Ks0",
+   "contraction": 0.9475775791338753,
+   "offset_final_sd": -11.42250936724143,
+   "offset_prior_sd": -0.5987955933967819,
+   "final_mean": 1.3201272401862236e-06,
+   "final_sd": 6.827508166028476e-08,
+   "nominal": 2.1e-06,
+   "at_bound": 0.0
+  },
+  {
+   "par": "Ks1",
+   "contraction": 0.6756710264875104,
+   "offset_final_sd": 1.541732124175386,
+   "offset_prior_sd": 0.5000283972650331,
+   "final_mean": 3.2675246695668265e-06,
+   "final_sd": 6.275569240566474e-07,
+   "nominal": 2.3e-06,
+   "at_bound": 0.0
+  },
+  {
+   "par": "Ks2",
+   "contraction": 0.9126266387677682,
+   "offset_final_sd": -5.68174987602232,
+   "offset_prior_sd": -0.49643358434888657,
+   "final_mean": 8.705394612047765e-07,
+   "final_sd": 1.107863866819664e-07,
+   "nominal": 1.5e-06,
+   "at_bound": 0.0
+  }
+ ],
+ "ert": [
+  {
+   "cycle": 0,
+   "n_fwd": 32,
+   "n_fwd_failed": 8,
+   "n_members": 32,
+   "n_obs": 2837,
+   "misfit_log10": 0.10860174326005545,
+   "rel_spread": 0.39287869138950005,
+   "first_mode": 0.9165702771104527,
+   "rms_innov": 0.19227839549136233,
+   "spread_over_misfit": 1.5711078165592176
+  },
+  {
+   "cycle": 1,
+   "n_fwd": 29,
+   "n_fwd_failed": 8,
+   "n_members": 29,
+   "n_obs": 4655,
+   "misfit_log10": 0.03275360657244497,
+   "rel_spread": 0.09329473368140812,
+   "first_mode": 0.5721332914973892,
+   "rms_innov": 0.6107808427979178,
+   "spread_over_misfit": 1.2370359257644485
+  },
+  {
+   "cycle": 2,
+   "n_fwd": 29,
+   "n_fwd_failed": 3,
+   "n_members": 29,
+   "n_obs": 4690,
+   "misfit_log10": 0.05864924208091271,
+   "rel_spread": 0.2042286113384505,
+   "first_mode": 0.9580045653933854,
+   "rms_innov": 0.5054240806450843,
+   "spread_over_misfit": 1.5123018781502493
+  },
+  {
+   "cycle": 3,
+   "n_fwd": 29,
+   "n_fwd_failed": 5,
+   "n_members": 29,
+   "n_obs": 4663,
+   "misfit_log10": 0.061798555218395945,
+   "rel_spread": 0.1773458681422181,
+   "first_mode": 0.9539831975535499,
+   "rms_innov": 0.4883362135114291,
+   "spread_over_misfit": 1.246312824795294
+  },
+  {
+   "cycle": 4,
+   "n_fwd": 29,
+   "n_fwd_failed": 2,
+   "n_members": 29,
+   "n_obs": 4502,
+   "misfit_log10": 0.05200399492197161,
+   "rel_spread": 0.18893791480344468,
+   "first_mode": 0.9743012061308474,
+   "rms_innov": 0.4779929262531235,
+   "spread_over_misfit": 1.5778536619073231
+  },
+  {
+   "cycle": 5,
+   "n_fwd": 29,
+   "n_fwd_failed": 22,
+   "n_members": 29,
+   "n_obs": 4130,
+   "misfit_log10": 0.03614137539657625,
+   "rel_spread": 0.1448992033631657,
+   "first_mode": 0.8815743870854381,
+   "rms_innov": 0.48180343466186487,
+   "spread_over_misfit": 1.7411878701982482
+  },
+  {
+   "cycle": 6,
+   "n_fwd": 29,
+   "n_fwd_failed": 13,
+   "n_members": 29,
+   "n_obs": 3467,
+   "misfit_log10": 0.037394617838258926,
+   "rel_spread": 0.15254158637021498,
+   "first_mode": 0.9397747704196652,
+   "rms_innov": 0.5778607112750228,
+   "spread_over_misfit": 1.771591021678352
+  },
+  {
+   "cycle": 7,
+   "n_fwd": 29,
+   "n_fwd_failed": 16,
+   "n_members": 29,
+   "n_obs": 3816,
+   "misfit_log10": 0.033729456463819196,
+   "rel_spread": 0.15071687017014976,
+   "first_mode": 0.8925297340856246,
+   "rms_innov": 0.507538422025522,
+   "spread_over_misfit": 1.9406036120041676
+  },
+  {
+   "cycle": 8,
+   "n_fwd": 29,
+   "n_fwd_failed": 20,
+   "n_members": 29,
+   "n_obs": 3723,
+   "misfit_log10": 0.04304383903043618,
+   "rel_spread": 0.17020562080302007,
+   "first_mode": 0.9347881610836521,
+   "rms_innov": 0.39346117332078323,
+   "spread_over_misfit": 1.717304115262599
+  },
+  {
+   "cycle": 9,
+   "n_fwd": 29,
+   "n_fwd_failed": 14,
+   "n_members": 29,
+   "n_obs": 3559,
+   "misfit_log10": 0.040107328176125945,
+   "rel_spread": 0.1610220236046481,
+   "first_mode": 0.952429335845072,
+   "rms_innov": 0.43205960804233445,
+   "spread_over_misfit": 1.7435959834896342
+  }
+ ],
+ "members": {
+  "rejected": [
+   15,
+   18,
+   19
+  ],
+  "nan_members": [
+   15,
+   18,
+   19
+  ]
+ },
+ "genealogy": {
+  "nens": 32,
+  "n_analysis_cycles": 10,
+  "resampled_cycles": 10,
+  "final_founders": 3,
+  "final_founders_ess": 1.7964912280701755,
+  "inbreeding": true
+ },
+ "n_issues": 43,
+ "compare": {
+  "other": "SYN_NC_full_upd_pf_N32_s1_unbiased_icScalar_n10",
+  "rows": [
+   {
+    "par": "SATCELL_VG0",
+    "a_contraction": 0.42549342089360087,
+    "b_contraction": 0.9964351522984088,
+    "a_offset_prior_sd": 1.3079503108630093,
+    "b_offset_prior_sd": -0.31919564396591615
+   },
+   {
+    "par": "SATCELL_VG1",
+    "a_contraction": 0.7083669601765633,
+    "b_contraction": 0.8631957019235267,
+    "a_offset_prior_sd": 1.6514764182133692,
+    "b_offset_prior_sd": -0.24135991227102838
+   },
+   {
+    "par": "SATCELL_VG2",
+    "a_contraction": 0.7747372800590769,
+    "b_contraction": 0.9328154454994926,
+    "a_offset_prior_sd": 0.5234620143252044,
+    "b_offset_prior_sd": 0.7857768760007705
+   },
+   {
+    "par": "thetar_VG0",
+    "a_contraction": 0.7751120005057074,
+    "b_contraction": 0.9682786652589107,
+    "a_offset_prior_sd": -0.5060272947824407,
+    "b_offset_prior_sd": 1.3482879511825785
+   },
+   {
+    "par": "thetar_VG1",
+    "a_contraction": 0.5366250889375397,
+    "b_contraction": 0.9707055707268291,
+    "a_offset_prior_sd": 1.6229454982502776,
+    "b_offset_prior_sd": -0.4202255356206079
+   },
+   {
+    "par": "thetar_VG2",
+    "a_contraction": 0.7652095453534791,
+    "b_contraction": 0.9454140816151679,
+    "a_offset_prior_sd": 0.7236443502115008,
+    "b_offset_prior_sd": -1.29071930279059
+   },
+   {
+    "par": "n_VG0",
+    "a_contraction": 0.7683689464153161,
+    "b_contraction": 0.9417633461972801,
+    "a_offset_prior_sd": -0.8747507716936088,
+    "b_offset_prior_sd": -0.03999181821137891
+   },
+   {
+    "par": "n_VG1",
+    "a_contraction": 0.7406788132302909,
+    "b_contraction": 0.8724297958279515,
+    "a_offset_prior_sd": 0.728139566440253,
+    "b_offset_prior_sd": -0.710313398078355
+   },
+   {
+    "par": "n_VG2",
+    "a_contraction": 0.6987314308822892,
+    "b_contraction": 0.9136041818745135,
+    "a_offset_prior_sd": 0.41455051569148815,
+    "b_offset_prior_sd": 0.401304302029961
+   },
+   {
+    "par": "a_Archie",
+    "a_contraction": 0.8943260409834619,
+    "b_contraction": 0.9392246475277111,
+    "a_offset_prior_sd": 0.2946773936161416,
+    "b_offset_prior_sd": -0.3473771076268395
+   },
+   {
+    "par": "m_Archie",
+    "a_contraction": 0.045197742884840464,
+    "b_contraction": 0.7189139088021601,
+    "a_offset_prior_sd": -1.1793440314507266,
+    "b_offset_prior_sd": 1.4928878163901274
+   },
+   {
+    "par": "n_Archie",
+    "a_contraction": -0.25185410223919735,
+    "b_contraction": 0.7413785229329808,
+    "a_offset_prior_sd": 1.074208841559497,
+    "b_offset_prior_sd": -0.029448870886700344
+   },
+   {
+    "par": "Ks0",
+    "a_contraction": 0.9475775791338753,
+    "b_contraction": 0.9099066779061546,
+    "a_offset_prior_sd": -0.5987955933967819,
+    "b_offset_prior_sd": 0.09899061035411746
+   },
+   {
+    "par": "Ks1",
+    "a_contraction": 0.6756710264875104,
+    "b_contraction": 0.9756720381664776,
+    "a_offset_prior_sd": 0.5000283972650331,
+    "b_offset_prior_sd": 1.004377069456396
+   },
+   {
+    "par": "Ks2",
+    "a_contraction": 0.9126266387677682,
+    "b_contraction": 0.9831274635300634,
+    "a_offset_prior_sd": -0.49643358434888657,
+    "b_offset_prior_sd": 2.708337529495247
+   }
+  ],
+  "message": {
+   "level": "WARN",
+   "text": "only 0 of the 5 parameters that A moves by >= 1 prior SD move the same way in B: the offsets are specific to the filter of A"
+  }
+ }
+}

@@ -13,3 +13,4 @@ simulations*
 # Python bytecode
 __pycache__/
 *.py[cod]
+registry/runs_registry.csv
