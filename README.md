@@ -825,4 +825,12 @@ reduced chi-square per survey and overall (same definition, masks and log10 tran
 (held-out / final training chi-square: WARN >= 1.5, FAIL >= 3). Not yet done: held-out state errors against the truth in `plots_synthetic.py`
 (the states of all surveys are stored; `run_meta.esmda.n_train_surveys` marks the split).
 
+## Resuming a killed ES-MDA run (`--resume`)
+
+Every ES-MDA update writes `<run>_meta/esmda_checkpoint.npz` (parameters, histories, random-generator state). If a run is killed
+(logout, reboot), repeat the SAME command plus `--resume`: it continues after the last completed update (at most one pass is lost)
+and gives the same posterior as an uninterrupted run (tested). A checkpoint of a different problem (data, alphas, seed, prior)
+is ignored with a warning; without `--resume` an old checkpoint is deleted. Passes before the resume point are not replayed
+through the output callback. Run long jobs with `systemd-run --user` or `tmux`, not a bare `nohup`.
+
 The generic checks, comparison rules, identifiability and a simulator-free toy twin live in `da_diagnostics/` (own README, tests, examples).

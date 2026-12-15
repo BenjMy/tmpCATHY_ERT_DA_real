@@ -139,6 +139,9 @@ ap.add_argument('--tag', default='', help='suffix of the run name')
 ap.add_argument('--n-times', type=int, default=0,
                 help="quick test: assimilate only the first N survey times and stop the model there (0 = all surveys). "
                      "The run name does not carry N: pass --tag (run_study.py does) so the registry keeps it apart")
+ap.add_argument('--resume', action='store_true',
+                help="ES-MDA: resume a killed run with the SAME arguments from its checkpoint (written after every update in "
+                     "<run>_meta/esmda_checkpoint.npz; a killed run then loses at most one pass). Without it an old checkpoint is deleted")
 ap.add_argument('--n-val', type=int, default=0,
                 help="validation period (ES-MDA only, needs --n-times N): the model runs through the N + n_val first surveys, the "
                      "update assimilates only the first N and the posterior run is scored on the n_val HELD-OUT ones (reduced "
@@ -323,6 +326,9 @@ da_dir = os.path.join(path2prj, da_name)
 if os.path.exists(da_dir):
     shutil.rmtree(da_dir)
 os.makedirs(da_dir + '_meta', exist_ok=True)               # run_meta.json lives outside CATHY's own folder (rmtree-safe)
+CKPT_FILE = os.path.abspath(os.path.join(da_dir + '_meta', 'esmda_checkpoint.npz'))
+if os.path.exists(CKPT_FILE) and not args.resume:
+    os.remove(CKPT_FILE)                                   # a fresh run never inherits an old checkpoint
 META_FILE = os.path.abspath(os.path.join(da_dir + '_meta', 'run_meta.json'))   # absolute: the library changes the cwd
 
 
@@ -664,7 +670,8 @@ try:
         _res = simuDA.run_DA_esmda(
             dict_obs=dict_obs, list_parm2update=list_parm2update, dict_parm_pert=var_per_dict_stacked,
             list_assimilated_obs='all', config=ESMDA_CONFIG, parallel=not args.no_parallel,
-            da_config=DA_CONFIG, dry_run=args.dry_run, n_assimilate=N_TRAIN if args.n_val else None)
+            da_config=DA_CONFIG, dry_run=args.dry_run, n_assimilate=N_TRAIN if args.n_val else None,
+            checkpoint=CKPT_FILE)
         if args.dry_run:
             run_meta['status'] = 'dry_run'
             print('[ES-MDA] DRY RUN - nothing simulated')
