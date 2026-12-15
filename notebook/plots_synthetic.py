@@ -228,8 +228,10 @@ def val_boundary_h(run):
 def marks(ax):
     if VAL['t_h'] is not None:                          # shaded = held out: never seen by the update
         x0, x1 = ax.get_xlim()
-        ax.axvspan(VAL['t_h'], max(x1, VAL['t_h']), color='tab:orange', alpha=0.12, lw=0, label='validation (held out)')
-        ax.axvline(VAL['t_h'], color='tab:orange', lw=1.0)
+        # a thin bar along the top (axes fraction: it marks TIME, not a range of values) + the boundary line
+        ax.axvspan(VAL['t_h'], max(x1, VAL['t_h']), ymin=0.965, ymax=1.0, color='tab:orange', alpha=0.9, lw=0,
+                   label='validation (held out)')
+        ax.axvline(VAL['t_h'], color='tab:orange', lw=1.0, ls='--')
         ax.set_xlim(x0, x1)
     for k, t in enumerate(ert_t_h):
         ax.axvline(t, color='gray', ls=':', lw=0.6, label='ERT survey' if k == 0 else None)
