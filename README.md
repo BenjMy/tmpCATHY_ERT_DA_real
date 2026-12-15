@@ -699,6 +699,20 @@ pyCATHY must be imported **from the clone** (`python -c "import pyCATHY; print(p
 | HC, 4 groups, N16 | 3.17 -> 1.27 | A x0.97, B x1.21, C x0.79, band x0.98 | A and B yes; C and band only as a combination (correlation -0.99) |
 | NC, VGP + Ks, N16 | 11.5 -> 1.48 | Ks x1.2-2.3 | too few members for 12 parameters (saturated regression) |
 
+
+Seed scatter (NC, 3 Ks groups, N64, no field, true noise 5 %; posterior / truth):
+
+| | seed 7 | seed 11 | seed 42 | reading |
+|---|---|---|---|---|
+| Ks0 (layers 0-5) | 1.01 | 1.01 | 1.01 | identified |
+| Ks1 (layers 6-8) | 0.96 | 0.95 | 0.94 | ~5 % low, systematic |
+| Ks2 (layers 9-14) | 0.77 | 0.76 | 0.64 | 25-35 % low, systematic; scatter across seeds ~ within-run sd |
+
+Final misfit 1.20-1.27 in all (63-64/64 members). The N16 Ks2 x0.84-0.87 is most likely a lucky draw, not a better method.
+Validation period (NC, N16, calibrated on 10 surveys, 13 held out, `val_nc16`): held-out chi-square 1.07-1.32 (mean 1.16) vs
+final training 1.19, ratio 0.97. The posterior predicts the held-out ERT to the noise level even though Ks2 is 16 % low:
+a low held-out misfit shows predictive skill, not parameter recovery (the data barely respond to Ks2 in this window).
+
 - The old ES-MDA runs with the ic field are biased and should not be quoted.
 - Only combinations of the deeper layers (and the compacted band) are constrained; the top layers (0-0.36 m) are.
   The posterior sd is far too small (truth 3-10 sd away): use the scatter between runs, not the sd.
@@ -724,8 +738,8 @@ python identifiability_from_esmda.py ../simulations/<run>/<run>_params.nc --obs-
 Cost (your workstation, N16, HC): about 1.5-2 h per ES-MDA pass (3 updates + a final run).
 
 ### Open
-HC VGP + Ks (running at N24), seeds 7 and 11, identified-combination output (`--n-eff`), a **validation period** (surveys after
-27.6 h held out from the calibration), an NC/HC contrast from the inverted ERT without parameter estimation.
+HC VGP + Ks (rerunning at N24 after a print-time fix), HC validation period, held-out state errors in `plots_synthetic.py`,
+identified-combination output (`--n-eff`), an NC/HC contrast from the inverted ERT without parameter estimation.
 
 ---
 
