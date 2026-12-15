@@ -258,3 +258,30 @@ def parameter_table(dpp, names, scenario, soil_table, archie_truth, params_ds=No
                          contraction=1 - s1 / s0 if s0 > 0 else np.nan,
                          truth_in_90=bool(t is not None and q[0] <= t <= q[1])))
     return pd.DataFrame(rows).set_index('parameter') if rows else pd.DataFrame()
+
+
+# -----------------------------------------------------------------------------
+# validation period (ES-MDA --n-val)
+# -----------------------------------------------------------------------------
+def val_boundary(meta_file, ert_t_h):
+    """Time [h since irrigation] between the last assimilated and the first held-out survey, or None.
+
+    Read from run_meta.json (esmda.n_train_surveys). Assumes the surveys of the run are the first ones of ``ert_t_h`` (sorted):
+    a survey skipped by the forward test would shift the boundary by one survey."""
+    import json
+    try:
+        n = int(json.load(open(meta_file))['esmda']['n_train_surveys'])
+    except (OSError, KeyError, ValueError, TypeError):
+        return None
+    return 0.5 * (ert_t_h[n - 1] + ert_t_h[n]) if 0 < n < len(ert_t_h) else None
+
+
+def split_means(sc, t_vb, cols=('rmse', 'coverage', 'crps', 'spread_skill')):
+    """Mean of the per-time scores (DataFrame indexed by t [h]) before / after the boundary: {col_train, col_val}."""
+    t = np.asarray(sc.index, float)
+    out = {}
+    for k in cols:
+        out[f'{k}_train'] = float(sc[k][t < t_vb].mean()) if (t < t_vb).any() else np.nan
+        out[f'{k}_val'] = float(sc[k][t >= t_vb].mean()) if (t >= t_vb).any() else np.nan
+    return out
+

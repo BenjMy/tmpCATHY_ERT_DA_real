@@ -25,6 +25,7 @@ import argparse
 import gc
 import project_paths as _PP0                  # data_path.toml: [code].pycathy (clone of pycathy_wrapper) in sys.path
 _PP0.get().setup_sys_path()
+import json
 import os
 import pickle
 import traceback
@@ -216,7 +217,20 @@ def band(ax, t, a, color, label, members=True):
         ax.plot(t, a, color=color, lw=0.3, alpha=0.2)
 
 
+VAL = {'t_h': None}                                    # validation period of the run being plotted (None = no hold-out)
+
+
+def val_boundary_h(run):
+    """Validation boundary [h since irrigation] of a run made with --n-val (None otherwise); see H.val_boundary."""
+    return H.val_boundary(os.path.join(SIM_DIR, run + '_meta', 'run_meta.json'), ert_t_h)
+
+
 def marks(ax):
+    if VAL['t_h'] is not None:                          # shaded = held out: never seen by the update
+        x0, x1 = ax.get_xlim()
+        ax.axvspan(VAL['t_h'], max(x1, VAL['t_h']), color='tab:orange', alpha=0.12, lw=0, label='validation (held out)')
+        ax.axvline(VAL['t_h'], color='tab:orange', lw=1.0)
+        ax.set_xlim(x0, x1)
     for k, t in enumerate(ert_t_h):
         ax.axvline(t, color='gray', ls=':', lw=0.6, label='ERT survey' if k == 0 else None)
     ax.axvline(0, color='b', ls='--', lw=0.8, label='irrigation start')
@@ -364,6 +378,7 @@ for _, r in da_runs.iterrows():
         continue
     d = RUN[name]
     m = d['meta']
+    d['vb'] = val_boundary_h(name)
     row = dict(run=name, scenario=m['scenario'], da=m['da'], nens=m['nens'], seed=m['seed'], n_par=m['n_par'],
                states_kind=d['states_kind'])
     for field in ('sw', 'psi'):
@@ -372,6 +387,12 @@ for _, r in da_runs.iterrows():
             s = H.summarize_run(d['sc'][field][reg], d['sc_ol'][field][reg] if d['sc_ol'] else None,
                                 args.t_from_h, t_h)
             row.update({f'{field}_{reg}_{k}': v for k, v in s.items()})
+            if d['vb'] is not None:                      # validation period: training vs held-out surveys
+                row.update({f'{field}_{reg}_{k}': v for k, v in H.split_means(d['sc'][field][reg], d['vb']).items()})
+    if d['vb'] is not None:
+        print(f"  VALIDATION boundary at t = {d['vb']:.1f} h | sw in the ERT block, mean over surveys: "
+              f"RMSE train {row['sw_in_ERT_block_rmse_train']:.4f} -> held-out {row['sw_in_ERT_block_rmse_val']:.4f} | "
+              f"coverage {row['sw_in_ERT_block_coverage_train']:.3f} -> {row['sw_in_ERT_block_coverage_val']:.3f}", flush=True)
     rows.append(row)
     # parameters vs truth
     try:
@@ -400,6 +421,7 @@ for _, r in da_runs.iterrows():
     # ---- per-run figures, now, while the arrays are in memory
     if not args.no_detail and r['seed'] == dseed:
         print('  plotting', name, flush=True)
+        VAL['t_h'] = d['vb']
         for fn in (fig_states, fig_profiles, fig_metrics, fig_params):
             try:
                 why = fn(name)
@@ -412,6 +434,7 @@ for _, r in da_runs.iterrows():
                 print(f'  [{fn.__name__}] skipped: {one_line(e)}')
                 if args.debug:
                     traceback.print_exc(limit=3)
+    VAL['t_h'] = None
     # ---- free the big objects: only scores (small) and the parameter table stay
     for k in ('arrs', 'arrs_ol', 'res', 'sim'):
         d[k] = None
