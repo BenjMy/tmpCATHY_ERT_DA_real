@@ -81,12 +81,15 @@ def obs_window_start(obs_times, atm_times):
     return out
 
 
-def setup_model(simu, ic_values, extra_times=None):
+def setup_model(simu, ic_values, extra_times=None, forcing=None):
     """Build the nb1 model on a CATHY/DA object. Returns DEM and ic_nodes.
 
     extra_times: optional list of times [s] (e.g. ERT survey times) added to
     the hourly atmbc/output vector. Use the SAME list in the truth run and in
     the DA run so both share the same time grid.
+    forcing: optional dict(times, uniform, irr) from real_forcing.build_real_forcing
+    (real rain - ET0 everywhere + the irrigation on the central 2x2 m). None keeps
+    the synthetic forcing (constant ET, one irrigation value at IRR_START_HOUR).
     """
     ncell = int(np.round(X / DELTA))
     DEM = np.ones((ncell, ncell)) * ELEVATION
@@ -127,15 +130,22 @@ def setup_model(simu, ic_values, extra_times=None):
     simu.update_ic(INDP=1, IPOND=0, pressure_head_ini=ic_nodes)
 
     # atmospheric forcing (ET everywhere + irrigation on central 2x2 m)
-    times = build_times(extra_times).tolist()
     ny, nx = DEM.shape
     cx, cy, hs = nx // 2, ny // 2, int(2.0 / DELTA / 2)
     atm_steps = []
-    for t in times:
-        atm = np.ones((ny + 1, nx + 1)) * ET
-        if t == IRR_START_HOUR * HOUR:
-            atm[cy - hs:cy + hs, cx - hs:cx + hs] = IRR
-        atm_steps.append(atm)
+    if forcing is None:
+        times = build_times(extra_times).tolist()
+        for t in times:
+            atm = np.ones((ny + 1, nx + 1)) * ET
+            if t == IRR_START_HOUR * HOUR:
+                atm[cy - hs:cy + hs, cx - hs:cx + hs] = IRR
+            atm_steps.append(atm)
+    else:
+        times = [float(t) for t in forcing['times']]
+        for u, q in zip(forcing['uniform'], forcing['irr']):
+            atm = np.ones((ny + 1, nx + 1)) * u
+            atm[cy - hs:cy + hs, cx - hs:cx + hs] += q
+            atm_steps.append(atm)
     simu.update_atmbc(HSPATM=0, IETO=1, time=times, netValue=atm_steps)
 
     simu.update_parm(TIMPRTi=times, TRAFLAG=0, VTKF=2,

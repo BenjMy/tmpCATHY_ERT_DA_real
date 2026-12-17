@@ -164,18 +164,18 @@ def test_scenario_generator_matches_toml():
 
 
 def test_real_data_scenario_layout():
-    sc = tomllib.loads(G.build())['scenario']['nc_ERT_ic_SATn_Ks_Archie_an_upd']
+    sc = tomllib.loads(G.build())['scenario']['nc_ERT_ic_SATn_Ks_Archie_upd']
     n = len(sc['per_name'])
     for k in ('pert_control_name', 'per_type', 'per_nom', 'per_mean', 'per_sigma', 'per_bounds',
               'sampling_type', 'transf_type'):
         assert len(sc[k]) == n, k
-    assert 'thetar_VG' not in sc['per_name'] and 'm_Archie' not in sc['per_name']
+    assert 'thetar_VG' not in sc['per_name'] and 'm_Archie' in sc['per_name']
     i = sc['per_name'].index('Ks')
     assert sc['pert_control_name'][i] == 'material' and len(sc['per_nom'][i]) == 3
     assert sc['material_layers'] == [list(range(0, 6)), list(range(6, 9)), list(range(9, 15))]
     upd = sc['listUpdateParm']
     assert upd[0] == 'St. var.' and 'Ks0' in upd and 'n_Archie' in upd and not any(u.startswith('thetar') for u in upd)
-    assert len(upd) == 1 + 15 + 15 + 3 + 2      # VGP keys per layer: nb6 VGP_CONTROL='material' renames them
+    assert len(upd) == 1 + 15 + 15 + 3 + 3      # VGP keys per layer: nb6 VGP_CONTROL='material' renames them
 
 
 def test_row_error_pct_aligned_with_filtered_tldat(tmp_path):

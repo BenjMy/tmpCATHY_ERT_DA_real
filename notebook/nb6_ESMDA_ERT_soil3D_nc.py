@@ -62,6 +62,7 @@ import tomllib
 import hashlib
 import json
 import numpy as np
+import pandas as pd
 import pyvista as pv
 import matplotlib.pyplot as plt
 
@@ -166,7 +167,22 @@ assert os.path.isfile(ERT_SCHEDULE_FILE), f"schedule not found: {os.path.abspath
 INFILTRATION_START = ES.load_infiltration_start(SITE_PARAMS, COMP_LEVEL)
 _acq = ES.read_schedule_2023(ERT_SCHEDULE_FILE, COMP_LEVEL)
 ERT_TIMES_H = ES.times_h_since_irrigation(_acq, INFILTRATION_START)   # {survey: h since irrigation}
-_prob = ES.check_schedule(ERT_TIMES_H, IRR_START_HOUR)
+# --- real forcing + spin-up (plan 2026-12-17) -----------------------------------
+# REAL_FORCING = True: rain - KC * ET0 (FAO-56 hourly, station data/weatherstation_oct23.csv) on the whole
+# surface + the irrigation (IRR_DEPTH_M in IRR_DURATION_MIN, central 2x2 m) at INFILTRATION_START, and the
+# model starts SPINUP_DAYS + IRR_START_HOUR before the irrigation, so the prior initial condition is
+# relaxed by the real weather before the first survey. False = synthetic forcing of nc_model (constant ET,
+# 0.025 m in 1 h, 3 h before), as the twin runs.
+# ASSUMPTIONS to confirm: IRR_DEPTH_M = 150 L on 4 m2 (half of the 300 L log entry, as infiltration_utils),
+# KC = 1 (bare/grass reference), station RADSOL in MJ m-2 h-1, anemometer at 10 m.
+REAL_FORCING = os.environ.get('REAL_FORCING', '1') == '1'
+SPINUP_DAYS = float(os.environ.get('REAL_SPINUP_DAYS', '7')) if REAL_FORCING else 0.0
+IRR_DEPTH_M = float(os.environ.get('REAL_IRR_DEPTH', '0.0375'))
+IRR_DURATION_MIN = 30.0
+KC = float(os.environ.get('REAL_KC', '1.0'))
+WEATHER_FILE = os.path.join(ROOT, 'data', 'weatherstation_oct23.csv')
+MODEL_START_OFFSET_H = IRR_START_HOUR + 24 * SPINUP_DAYS     # CATHY t=0 is this many hours before irrigation
+_prob = ES.check_schedule(ERT_TIMES_H, MODEL_START_OFFSET_H)
 assert not _prob, "ERT schedule problems:\n  " + "\n  ".join(_prob)
 print("infiltration start:", INFILTRATION_START)
 for _k in sorted(ERT_TIMES_H):
@@ -176,7 +192,7 @@ if ERT_SKIP_SURVEYS:
     print(f"surveys NOT assimilated (ERT_SKIP_SURVEYS): {list(ERT_SKIP_SURVEYS)}")
 # CATHY t=0 is IRR_START_HOUR before irrigation, so times are shifted by this
 # period (same role as stabilizePeriod in farming_DA_ERT3d.py)
-STABILIZE_PERIOD = IRR_START_HOUR * HOUR      # [s]
+STABILIZE_PERIOD = MODEL_START_OFFSET_H * HOUR      # [s] (IRR_START_HOUR + spin-up)
 MAX_SNAP_MIN = 30           # max shift [min] when snapping ERT times to atmbc times
 # ERT frame -> CATHY frame:  p_cathy = p_ert * (1, 1, ERT_Z_SIGN) + shift
 #   ERT_Z_SIGN   : +1 (z up, as CATHY) | -1 (z positive DOWN in the pygimli mesh) | None = try both
@@ -205,8 +221,8 @@ A_ARCHIE, M_ARCHIE, N_ARCHIE = 0.3, 1.7, 1.7
 #   'nc_ERT_ic_VGP_Archie_pert'      VGP + Archie (a_Archie, m_Archie, n_Archie) perturbed, only the states updated
 #   'nc_ERT_ic_VGP_pert_Archie_upd'  VGP perturbed only; the 3 Archie parameters updated with the states
 #   'nc_ERT_ic_VGP_Archie_upd'       VGP + Archie updated (48 parameters)
-#   'nc_ERT_ic_SATn_Ks_Archie_an_upd' real-data plan 2026-12-17 (twin lessons): psi_s, n, Ks per material +
-#                                    Archie a, n updated; thetar_VG and m_Archie fixed (11 parameters + ic)
+#   'nc_ERT_ic_SATn_Ks_Archie_upd'   real-data plan 2026-12-17 (twin lessons): psi_s, n, Ks per material +
+#                                    Archie a, m, n updated; thetar_VG fixed (12 parameters + ic)
 #   Archie: scalar (one value for the whole domain), rFluid_Archie stays fixed (collinear with a_Archie).
 SCENARIO_FILE = P.scenario_real          # [scenarios].real of data_path.toml (default notebook/scenario_nc_ERT.toml)
 # 2026-10-21, first '_upd' run (NENS = 32, 5 %): the first analysis threw 40+ of the 45 VGP out of their
@@ -347,7 +363,15 @@ ert_times = sched['t_s'].tolist()
 print("ERT times [h]:", np.asarray(ert_times) / HOUR)
 
 # biased homogeneous prior (perturbed by the ensemble)
-setup_model(simuDA, [[IC_PRIOR_MEAN]] * 3, extra_times=ert_times)
+FORCING = None
+if REAL_FORCING:
+    from real_forcing import build_real_forcing
+    FORCING = build_real_forcing(WEATHER_FILE, t0=INFILTRATION_START - pd.Timedelta(hours=MODEL_START_OFFSET_H),
+                                 t_end_s=float(np.ceil(max(ert_times) / HOUR) * HOUR),
+                                 irr_start=INFILTRATION_START, irr_duration_min=IRR_DURATION_MIN,
+                                 irr_depth_m=IRR_DEPTH_M, extra_times=ert_times, kc=KC)
+    print("real forcing:", {k: (round(v, 2) if isinstance(v, float) else v) for k, v in FORCING['info'].items()})
+setup_model(simuDA, [[IC_PRIOR_MEAN]] * 3, extra_times=ert_times, forcing=FORCING)
 simuDA.run_preprocessor()
 simuDA.run_processor(IPRT1=3)
 
@@ -504,7 +528,7 @@ if SHOW_MESH_ALIGNMENT:
 # atm_times = the vector setup_model wrote (build_times). The vector read back
 # from disk is only used as a diagnostic: read_inputs('atmbc').time may not
 # return every hourly step (it was missing 2 h in the failing run).
-atm_times = build_times(ert_times)
+atm_times = np.asarray(FORCING['times'], float) if FORCING is not None else build_times(ert_times)
 # NOTE: read_inputs('atmbc') REPLACES simuDA.atmbc by the vector read back from disk, which is float32
 # (9240.001 s comes back as 9240.0009765625 s, up to ~0.06 s off at 1e6 s). DA.prepare_DA copies
 # simuDA.atmbc['time'] as the time vector of the run, so the exact vector written by setup_model is kept
@@ -588,6 +612,14 @@ if ERT_ERR_MODEL == 'reciprocal':
         print("  (error-report figure skipped:", _e, ")")
 elif ERT_ERR_MODEL != 'flat':
     raise ValueError(f"ERT_ERR_MODEL = {ERT_ERR_MODEL!r}: 'reciprocal' or 'flat'")
+# Temperature correction to 25 degC (plan 2026-12-17; sigma_w = 588 uS/cm taken at 25 degC): the soil
+# cools from ~22 to ~15-18 degC at 15-30 cm after 15 Oct, i.e. a ~5-9 % rise of rho that is NOT water.
+# Sensor station st5 (5TE at 15/30/50 cm) is the one of the NC plot. ert_temperature.py, alpha = 2 %/degC.
+ERT_TEMP_CORR = os.environ.get('REAL_TEMP_CORR', '1') == '1'
+ERT_TEMP_SENSORS = os.path.join(ROOT, 'data', 'sensors', 'st5.csv')
+if ERT_TEMP_CORR:
+    import ert_temperature as ETC
+    _soilT = ETC.read_sensor_temperature(ERT_TEMP_SENSORS)
 _filtered, _kept_stamps, _kept_times, _skipped = [], [], [], []
 for f, _ts, _at in zip(ert_files, obs_stamps, assim_times):
     dst = os.path.join(_filt_dir, os.path.basename(f))
@@ -600,6 +632,13 @@ for f, _ts, _at in zip(ert_files, obs_stamps, assim_times):
         os.replace(_tmp, dst)
         print(f"  {os.path.basename(f)}: {n_valid} quadrupoles pass the reciprocal filter chain, "
               f"error {ERT_ERR_PCT[_survey_of(f)]:.2f} %")
+    if ERT_TEMP_CORR:
+        # 1c) resistances brought to 25 degC (soil temperature at the acquisition time and quadrupole depth)
+        _tmp = dst + '.tmp'
+        _Tq = ETC.correct_tldat(dst, _tmp, _soilT, _acq[_survey_of(f)])
+        os.replace(_tmp, dst)
+        print(f"  {os.path.basename(f)}: temperature-corrected to {ETC.T_REF:.0f} degC "
+              f"(soil T {_Tq.min():.1f}-{_Tq.max():.1f} degC)")
     n_keep = n_valid
     if ERT_FWD_TOL is not None:
         # 2) homogeneous-medium test of the forward on the SAME mesh and quadrupoles as the DA.
