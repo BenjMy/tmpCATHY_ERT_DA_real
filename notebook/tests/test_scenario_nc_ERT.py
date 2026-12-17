@@ -8,12 +8,18 @@ import tomllib
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.environ.get("PYCATHY_SRC", "/home/claude/benjmy/pycathy_wrapper"))
+NB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # notebook/ (these scripts moved to tests/)
+sys.path.insert(0, NB)
+if os.environ.get("PYCATHY_SRC"):
+    sys.path.insert(0, os.environ["PYCATHY_SRC"])
+else:
+    import project_paths as _PP
+    _PP.get().setup_sys_path()                                          # [code].pycathy of data_path.toml
 from pyCATHY.DA import perturbate
 from pyCATHY.DA.scenario import (validate_scenario, check_update_parameters,
                                  describe_ensemble)
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = NB
 NSTR, NENS = 15, 32
 
 with open(os.path.join(HERE, "scenario_nc_ERT.toml"), "rb") as f:
@@ -88,6 +94,13 @@ bad["per_name"] = ["ic", "VGP", "n_VG", "thetar_VG"]
 errs, _ = validate_scenario(bad, nlayers=NSTR, zone_raster=ZONE, veg_raster=VEG, raise_on_error=False)
 assert any("VGP" in e for e in errs), "validate_scenario no longer flags 'VGP' (library changed?)"
 
-if failures:
-    sys.exit(f"{len(failures)} failure(s): {failures}")
-print("ALL OK")
+
+
+def test_scenario_nc_ert_checks():                # pytest: the checks above ran at import
+    assert not failures, f"{len(failures)} failure(s): {failures}"
+
+
+if __name__ == "__main__":
+    if failures:
+        sys.exit(f"{len(failures)} failure(s): {failures}")
+    print("ALL OK")

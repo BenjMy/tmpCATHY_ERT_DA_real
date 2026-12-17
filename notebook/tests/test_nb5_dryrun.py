@@ -10,8 +10,14 @@ import types
 import numpy as np
 import pandas as pd
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.environ.get("PYCATHY_SRC", "/home/claude/benjmy/pycathy_wrapper"))
+NB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # notebook/ (these scripts moved to tests/)
+sys.path.insert(0, NB)
+if os.environ.get("PYCATHY_SRC"):
+    sys.path.insert(0, os.environ["PYCATHY_SRC"])
+else:
+    import project_paths as _PP
+    _PP.get().setup_sys_path()                                          # [code].pycathy of data_path.toml
+HERE = NB
 sys.path.insert(0, HERE)
 os.chdir(HERE)
 
@@ -194,6 +200,13 @@ for f in os.listdir(HERE):
     if f.startswith("prior_ensemble_"):
         os.remove(os.path.join(HERE, f))
 bad = [l for l, ok in checks if not ok]
-if bad:
-    sys.exit(f"{len(bad)} FAILED: {bad}")
-print(f"ALL {len(checks)} CHECKS OK")
+
+
+def test_nb5_dryrun_checks():                     # pytest: the checks above ran at import
+    assert not bad, f"{len(bad)} FAILED: {bad}"
+
+
+if __name__ == "__main__":
+    if bad:
+        sys.exit(f"{len(bad)} FAILED: {bad}")
+    print(f"ALL {len(checks)} CHECKS OK")
