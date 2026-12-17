@@ -99,3 +99,140 @@ def unreliable_quadrupoles(mesh_file, scheme_file, tol=0.1, rho=30.0, verbose=Tr
                     np.nanmedian(ratio), np.nanpercentile(ratio, 5), np.nanpercentile(ratio, 95),
                     int(bad.sum()), bad.size, tol * 100)
     return bad
+
+
+# ---------------------------------------------------------------------------------------------------------
+# layered-reference forward check (replaces the homogeneous test, which singularity removal makes vacuous)
+# ---------------------------------------------------------------------------------------------------------
+LAYERED_REF_MODEL = ((0.20, 30.0), (0.44, 20.0), (None, 45.0))   # (bottom depth [m] | None, rho [Ohm m])
+
+
+def _layered_res(mesh, layers=LAYERED_REF_MODEL):
+    z = np.array([c.center().z() for c in mesh.cells()])
+    zt = z.max() if mesh.dim() == 3 else 0.0
+    zt = max(zt, 0.0)
+    res = np.full(z.size, float(layers[-1][1]))
+    for bottom, rho in reversed(layers[:-1]):
+        res[z > zt - bottom] = rho
+    return res
+
+
+def reference_grid(elecs, h=0.05, pad=0.3, extent=40.0, growth=1.35):
+    """Open hexahedral grid (pygimli) around ``elecs`` [n, 3] (z <= 0, surface z = 0): ``h`` cells over the
+    array (+``pad``), every electrode coordinate on a node, geometric growth out to ``extent`` m laterally
+    and in depth; -1 marker on the surface, -2 (mixed) on the other outer faces."""
+    import pygimli as pg
+    E = np.asarray(elecs, float)
+
+    def axis(lo, hi, coords, out_lo, out_hi):
+        core = np.unique(np.round(np.r_[np.arange(lo, hi + h / 2, h), coords], 4))
+        left, right, d, x0, x1 = [], [], h, core[0], core[-1]
+        while (out_lo and x0 > lo - extent) or (out_hi and x1 < hi + extent):
+            d *= growth
+            if out_lo and x0 > lo - extent:
+                x0 -= d; left.append(x0)
+            if out_hi and x1 < hi + extent:
+                x1 += d; right.append(x1)
+        return np.unique(np.round(np.r_[left[::-1], core, right], 4))
+
+    xs = axis(E[:, 0].min() - pad, E[:, 0].max() + pad, E[:, 0], True, True)
+    ys = axis(E[:, 1].min() - pad, E[:, 1].max() + pad, E[:, 1], True, True)
+    zs = axis(E[:, 2].min() - pad, 0.0, E[:, 2], True, False)
+    zs = zs[zs <= 0]
+    mesh = pg.createGrid(x=xs, y=ys, z=zs)
+    for b in mesh.boundaries():
+        if b.outside():
+            b.setMarker(-1 if b.center().z() > -1e-6 else -2)
+    return mesh
+
+
+def layered_reference_check(mesh_file, scheme_file, tol=0.10, ref_tol=0.02, layers=LAYERED_REF_MODEL,
+                            cache_dir=None, verbose=True):
+    """Bool mask (True = unreliable) over the rows of ``scheme_file``, from a LAYERED model.
+
+    The DA forward (``mesh_file`` with pygimli's default singularity removal, as pyCATHY's simulate_ERT)
+    is compared with an enlarged open reference grid (``reference_grid``, no singularity removal);
+    rows off by more than ``tol`` are unreliable. Rows where the reference itself misses the analytic
+    homogeneous half-space by more than ``ref_tol`` are flagged too (cannot be checked). The homogeneous
+    test (``unreliable_quadrupoles``) cannot fail with singularity removal: this one can.
+    NC survey 1 (2026-12-17): ~1 % median bias, ~70-110 of 4,790 rows flagged with tol = 10 %.
+
+    Takes minutes (reference grid ~2e5 cells, 2 forwards): with ``cache_dir`` the result is stored per
+    (mesh file, quadrupoles, layers, tol) and reused for every survey with the same sequence."""
+    import hashlib
+    import pygimli as pg
+    from pygimli.physics import ert
+    from ert_error_model import halfspace_k
+
+    scheme = pg.load(scheme_file)
+    abmn = np.c_[[np.asarray(scheme[c], int) for c in 'abmn']].T
+    elecs = np.array([[p.x(), p.y(), p.z()] for p in scheme.sensors()])
+    key = None
+    if cache_dir:
+        hsh = hashlib.sha1()
+        with open(mesh_file, 'rb') as f:
+            hsh.update(f.read())
+        hsh.update(abmn.tobytes()); hsh.update(np.round(elecs, 6).tobytes())
+        hsh.update(repr((layers, tol, ref_tol)).encode())
+        key = os.path.join(cache_dir, f"layered_ref_{hsh.hexdigest()[:16]}.npz")
+        if os.path.isfile(key):
+            return np.load(key)['bad']
+    k = halfspace_k(elecs, *(abmn.T + 1))
+    scheme['k'] = k
+
+    def fwd(mesh, res, sr):
+        fop = ert.ERTModelling(sr=sr, verbose=False)
+        fop.setData(scheme)
+        fop.setMesh(mesh, ignoreRegionManager=True)
+        return np.abs(np.asarray(fop.response(pg.Vector(res)), float))     # |rhoa| with k = analytic k
+
+    mesh = set_ert_boundary_markers(pg.load(mesh_file, verbose=False))
+    ref = reference_grid(elecs)
+    da = fwd(mesh, _layered_res(mesh, layers), True)
+    r_ref = fwd(ref, _layered_res(ref, layers), False)
+    hom = fwd(ref, np.full(ref.cellCount(), 100.0), False) / 100.0
+    ratio = da / r_ref
+    bad = ~(np.abs(ratio - 1) <= tol) | ~(np.abs(hom - 1) <= ref_tol)
+    if verbose:
+        print(f"[layered fwd check] DA mesh {mesh.cellCount()} cells vs reference {ref.cellCount()} cells: "
+              f"median {np.nanmedian(ratio):.3f}, 5-95% [{np.nanpercentile(ratio, 5):.3f}, "
+              f"{np.nanpercentile(ratio, 95):.3f}], {int(bad.sum())}/{bad.size} flagged "
+              f"(> {tol:.0%} off, or reference > {ref_tol:.0%} off the half-space)")
+    if key:
+        os.makedirs(cache_dir, exist_ok=True)
+        np.savez(key, bad=bad, ratio=ratio, hom_ref=hom)
+    return bad
+
+
+def _abmn_of(scheme_file):
+    """0-based (a, b, m, n) rows of a pygimli data file, numpy only."""
+    with open(scheme_file) as f:
+        lines = f.read().split('\n')
+    nel = int(lines[0].split()[0])
+    i0 = 2 + nel
+    ndat = int(lines[i0].split()[0])
+    cols = lines[i0 + 1].lstrip('#').split()
+    idx = [cols.index(c) for c in 'abmn']
+    rows = [l.split() for l in lines[i0 + 2:i0 + 2 + ndat] if l.strip()]
+    return np.array([[int(float(r[i])) for i in idx] for r in rows]) - 1
+
+
+def layered_reference_flags(mesh_file, scheme_files, **kw):
+    """{quad_key: unreliable} for every quadrupole of ``scheme_files``: ``layered_reference_check`` runs on
+    the first file (the full, unfiltered sequence), then only on files bringing quadrupoles not seen yet."""
+    from ert_error_model import quad_key
+    table = {}
+    for f in scheme_files:
+        keys = [quad_key(*(q + 1)) for q in _abmn_of(f)]
+        if all(k in table for k in keys):
+            continue
+        bad = layered_reference_check(mesh_file, f, **kw)
+        table.update(zip(keys, (bool(b) for b in bad)))
+    return table
+
+
+def flags_for(scheme_file, table, missing=True):
+    """Bool mask over the rows of ``scheme_file`` from a ``layered_reference_flags`` table; quadrupoles not
+    in the table get ``missing`` (default True = unreliable)."""
+    from ert_error_model import quad_key
+    return np.array([table.get(quad_key(*(q + 1)), missing) for q in _abmn_of(scheme_file)], bool)

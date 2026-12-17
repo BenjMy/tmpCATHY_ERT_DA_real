@@ -582,6 +582,10 @@ if ERT_NOISE_FLOOR_V is not None:
 # ERT_MIN_ABS_R > 0 also drops near-zero-potential quadrupoles (unstable forward response).
 ERT_MIN_ABS_R = 0.0
 ERT_FWD_TOL = 0.10      # None = keep every quadrupole; see unreliable_quadrupoles (nc_model.py)
+# 'layered' (default, 2026-12-17): ert_data.layered_reference_check, DA mesh + singularity removal vs an
+# enlarged 40 m grid on a 3-layer model (the homogeneous test cannot fail with singularity removal);
+# cached in <simulations>/ert_fwd_check_cache (minutes once, then instant). 'homogeneous' = old test.
+ERT_FWD_CHECK = os.environ.get('REAL_FWD_CHECK', 'layered')
 ERT_MIN_KEEP_FRAC = 0.5  # abort if fewer than this share of the error-valid quadrupoles survives the forward test
 ERT_SKIP_FAILED = True   # True = a survey failing the forward test is SKIPPED (not assimilated), the run goes on
 ERT_STRICT = True        # (only if ERT_SKIP_FAILED=False) True (default) = stop if the forward test fails; False = report and continue (exploration only)
@@ -621,6 +625,7 @@ if ERT_TEMP_CORR:
     import ert_temperature as ETC
     _soilT = ETC.read_sensor_temperature(ERT_TEMP_SENSORS)
 _filtered, _kept_stamps, _kept_times, _skipped = [], [], [], []
+_fwd_table = None
 for f, _ts, _at in zip(ert_files, obs_stamps, assim_times):
     dst = os.path.join(_filt_dir, os.path.basename(f))
     # 1) drop the rows flagged bad by the processing (err = 999.99) -> dst
@@ -643,12 +648,19 @@ for f, _ts, _at in zip(ert_files, obs_stamps, assim_times):
     if ERT_FWD_TOL is not None:
         # 2) homogeneous-medium test of the forward on the SAME mesh and quadrupoles as the DA.
         #    _bad is indexed on the rows of dst, so it must be applied to dst (not to the raw file f).
-        _bad = unreliable_quadrupoles(ERT_MESH_FILE, dst, tol=ERT_FWD_TOL)
+        if ERT_FWD_CHECK == 'layered':
+            if _fwd_table is None:            # once: the full sequence of the raw files (same every survey)
+                from ert_data import layered_reference_flags, flags_for
+                _fwd_table = layered_reference_flags(ERT_MESH_FILE, ert_files, tol=ERT_FWD_TOL,
+                                                     cache_dir=os.path.join(path2prj, 'ert_fwd_check_cache'))
+            _bad = flags_for(dst, _fwd_table)
+        else:
+            _bad = unreliable_quadrupoles(ERT_MESH_FILE, dst, tol=ERT_FWD_TOL)
         _tmp = dst + '.tmp'
         n_keep, _ = filter_tldat(dst, _tmp, min_abs_r=0.0, drop=_bad)
         os.replace(_tmp, dst)
         print(f"  {os.path.basename(f)}: {int(_bad.sum())} quadrupoles dropped "
-              f"(forward error > {ERT_FWD_TOL:.0%} in a homogeneous medium)")
+              f"(forward error > {ERT_FWD_TOL:.0%}, {ERT_FWD_CHECK} test)")
     print(f"  {os.path.basename(f)}: {n_keep}/{n_tot} quadrupoles kept ({n_valid} error-valid)")
     if n_keep < ERT_MIN_KEEP_FRAC * n_valid:
         _msg = (f"{os.path.basename(f)}: only {n_keep} of {n_valid} valid quadrupoles pass the forward test "
