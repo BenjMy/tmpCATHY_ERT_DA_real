@@ -110,7 +110,7 @@ def MC():
         pkg = types.ModuleType('pyCATHY')
         pkg.__path__ = []
         mp.setitem(sys.modules, 'pyCATHY', pkg)
-    mp.setitem(sys.modules, 'pyCATHY.meshtools', mt)
+    _install_fake(mp, mt)
     mc = importlib.import_module('model_config')
     yield mc
     mp.undo()
@@ -126,7 +126,15 @@ def MS(MC):
 
 @pytest.fixture
 def mt_fake(monkeypatch):
-    monkeypatch.setitem(sys.modules, 'pyCATHY.meshtools', _fake_meshtools())
+    _install_fake(monkeypatch, _fake_meshtools())
+
+
+def _install_fake(mp, mt):
+    """`import pyCATHY.meshtools as mt` takes the ATTRIBUTE of an already imported pyCATHY package before sys.modules:
+    when another test module imported the real pyCATHY first, replacing sys.modules['pyCATHY.meshtools'] alone is not enough."""
+    mp.setitem(sys.modules, 'pyCATHY.meshtools', mt)
+    if 'pyCATHY' in sys.modules:
+        mp.setattr(sys.modules['pyCATHY'], 'meshtools', mt, raising=False)
 
 
 def build(mc, case, **kw):
@@ -296,8 +304,8 @@ def test_scenario_nominals_equal_the_soil_table_written_to_cathy(MC, MS, mt_fake
     assert col, 'no soil parameter found in make_scenarios.PRIOR'
     for name, c in col.items():
         for g, nominal in zip(MS.groups(case)[2], MS.group_values(case, name, False)):
-            zone, layers = (1, g) if case == 'NC' else (g[0], g[1])
-            assert np.allclose(df.loc[[(zone, L + 1) for L in layers], c], nominal), (name, g)
+            zones, layers = ([1], g) if case == 'NC' else (g[0] if isinstance(g[0], list) else [g[0]], g[1])   # HC ZONE_TIE: [[1, 2], layers]
+            assert np.allclose(df.loc[[(z, L + 1) for z in zones for L in layers], c], nominal), (name, g)
 
 
 @pytest.mark.parametrize('case', CASES)
