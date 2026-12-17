@@ -335,3 +335,66 @@ transf_type = [
     "None"
 ]
 listUpdateParm = [ "St. var.", "SATCELL_VG0", "SATCELL_VG1", "SATCELL_VG2", "SATCELL_VG3", "SATCELL_VG4", "SATCELL_VG5", "SATCELL_VG6", "SATCELL_VG7", "SATCELL_VG8", "SATCELL_VG9", "SATCELL_VG10", "SATCELL_VG11", "SATCELL_VG12", "SATCELL_VG13", "SATCELL_VG14", "n_VG0", "n_VG1", "n_VG2", "n_VG3", "n_VG4", "n_VG5", "n_VG6", "n_VG7", "n_VG8", "n_VG9", "n_VG10", "n_VG11", "n_VG12", "n_VG13", "n_VG14", "thetar_VG0", "thetar_VG1", "thetar_VG2", "thetar_VG3", "thetar_VG4", "thetar_VG5", "thetar_VG6", "thetar_VG7", "thetar_VG8", "thetar_VG9", "thetar_VG10", "thetar_VG11", "thetar_VG12", "thetar_VG13", "thetar_VG14", "a_Archie", "m_Archie", "n_Archie" ]
+
+# real-data ES-MDA: psi_s, n, Ks per material + Archie a, n updated; thetar and m_Archie fixed (use with nb6 VGP_CONTROL = 'material': 11 parameters + ic)
+[scenario.nc_ERT_ic_SATn_Ks_Archie_an_upd]
+per_name = [ "ic", "SATCELL_VG", "n_VG", "Ks", "a_Archie", "n_Archie" ]
+pert_control_name = [ "None", "layers", "layers", "material", "None", "None" ]
+per_type = [
+    "None",
+    [ "None", "None", "None", "None", "None", "None", "None", "None", "None", "None", "None", "None", "None", "None", "None" ],
+    [ "None", "None", "None", "None", "None", "None", "None", "None", "None", "None", "None", "None", "None", "None", "None" ],
+    [ "None", "None", "None" ],
+    "None",
+    "None"
+]
+per_nom = [
+    -1.5,
+    [ 0.44, 0.44, 0.44, 0.44, 0.44, 0.44, 0.38, 0.38, 0.38, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4 ],
+    [ 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.42, 1.42, 1.42, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4 ],
+    [ 2.1e-06, 2.3e-06, 1.5e-06 ],
+    0.3,
+    1.7
+]
+per_mean = [
+    -1.5,
+    [ 0.44, 0.44, 0.44, 0.44, 0.44, 0.44, 0.38, 0.38, 0.38, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4 ],
+    [ 1.4, 1.4, 1.4, 1.4, 1.4, 1.4, 1.42, 1.42, 1.42, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4 ],
+    [ 2.1e-06, 2.3e-06, 1.5e-06 ],
+    0.3,
+    1.7
+]
+per_sigma = [
+    0.5,
+    [ 0.11, 0.11, 0.11, 0.11, 0.11, 0.11, 0.095, 0.095, 0.095, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1 ],
+    [ 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.071, 0.071, 0.071, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07 ],
+    [ 2.1e-06, 2.3e-06, 1.5e-06 ],
+    0.1,
+    0.15
+]
+per_bounds = [
+    { min = -5.0, max = -0.05 },
+    { min = 0.1, max = 2.0 },
+    { min = 1.05, max = 2.5 },
+    { min = 1.5000000000000002e-08, max = 0.00023 },
+    { min = 0.05, max = 2.5 },
+    { min = 1.3, max = 3.0 }
+]
+sampling_type = [
+    "normal",
+    "normal",
+    "normal",
+    "normal",
+    "normal",
+    "normal"
+]
+transf_type = [
+    "None",
+    "None",
+    "None",
+    [ "log", "log", "log" ],
+    "None",
+    "None"
+]
+material_layers = [[0, 1, 2, 3, 4, 5], [6, 7, 8], [9, 10, 11, 12, 13, 14]]
+listUpdateParm = [ "St. var.", "SATCELL_VG0", "SATCELL_VG1", "SATCELL_VG2", "SATCELL_VG3", "SATCELL_VG4", "SATCELL_VG5", "SATCELL_VG6", "SATCELL_VG7", "SATCELL_VG8", "SATCELL_VG9", "SATCELL_VG10", "SATCELL_VG11", "SATCELL_VG12", "SATCELL_VG13", "SATCELL_VG14", "n_VG0", "n_VG1", "n_VG2", "n_VG3", "n_VG4", "n_VG5", "n_VG6", "n_VG7", "n_VG8", "n_VG9", "n_VG10", "n_VG11", "n_VG12", "n_VG13", "n_VG14", "Ks0", "Ks1", "Ks2", "a_Archie", "n_Archie" ]

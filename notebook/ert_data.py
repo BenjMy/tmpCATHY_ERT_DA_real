@@ -20,12 +20,15 @@ def read_electrodes(data_file):
         return np.array([[float(v) for v in f.readline().split()[:3]] for _ in range(n)])
 
 
-def filter_tldat(src, dst, err_max=900.0, min_abs_r=0.0, drop=None):
+def filter_tldat(src, dst, err_max=900.0, min_abs_r=0.0, drop=None, keep_keys=None):
     """Copy a pygimli data file keeping only usable quadrupoles; returns (n_kept, n_total).
 
     Drops rows with err >= err_max (the 999.99 placeholder of the processing) and, if
-    min_abs_r > 0, rows with |r| < min_abs_r. ``drop``: optional bool mask (True = drop) over
-    the rows that survive these filters. Electrodes are kept, the count line is rewritten.
+    min_abs_r > 0, rows with |r| < min_abs_r. ``keep_keys``: optional set of orientation-free
+    quadrupole keys (``ert_error_model.quad_key``); rows whose (a, b, m, n) is not in it are
+    dropped (filter chain of the raw normal/reciprocal data). ``drop``: optional bool mask
+    (True = drop) over the rows that survive these filters. Electrodes are kept, the count
+    line is rewritten. Default arguments = the behaviour before ``keep_keys`` existed.
     """
     with open(src) as f:
         lines = f.read().split('\n')
@@ -42,6 +45,11 @@ def filter_tldat(src, dst, err_max=900.0, min_abs_r=0.0, drop=None):
         raise ValueError(f"{src}: {len(rows)} rows read, {ndat} announced")
     keep = [l for l in rows
             if float(l.split()[ie]) < err_max and abs(float(l.split()[ir])) >= min_abs_r]
+    if keep_keys is not None:
+        from ert_error_model import quad_key
+        ia, ib, im, i_n = (cols.index(c) for c in ('a', 'b', 'm', 'n'))
+        keep = [l for l in keep
+                if quad_key(*(float(l.split()[i]) for i in (ia, ib, im, i_n))) in keep_keys]
     if drop is not None:
         drop = np.asarray(drop, dtype=bool)
         if drop.size != len(keep):

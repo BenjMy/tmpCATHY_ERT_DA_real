@@ -129,6 +129,24 @@ ERT_DATA_ERR = 10           # [%] (was 5: with 5 % the innovation was 3.7 sigma 
                             #     (metadata_ERT['data_err_unit'] = 'percent'; the old
                             #     default 'absolute' would have meant 5 ohm.m for every datum)
 ERT_COV_TYPE = 'data_err'   # or 'reciprocal'
+# --- data-error model from the normal/reciprocal pairs of the raw exports (plan 2026-12-17, ert_error_model.py)
+# 'reciprocal': per survey, filter chain on the raw pairs (zero current, |V| < 1 mV, sign flip, reciprocal error
+#               > 10 %, stacking > 5 %, |k| > 500 m, failing electrodes, common set over >= 80 % of the surveys)
+#               applied to the .tldat rows, and ONE relative error per survey (the pyCATHY reader takes one % per
+#               file): RMS over the kept pairs of sqrt((a + b|R|)^2/R^2 + model^2), x sqrt(time-correlation factor).
+#               Replaces ERT_DATA_ERR survey by survey.
+# 'flat'      : ERT_DATA_ERR for every survey, no raw-data filter (behaviour before 2026-12-17).
+ERT_ERR_MODEL = os.environ.get('REAL_ERR_MODEL', 'reciprocal')        # 'reciprocal' | 'flat'
+# model + forward error [%] added in quadrature to the reciprocal fit (CATHY structure, Archie, mesh, electrode
+# positions). The reciprocal error is a FLOOR: consecutive surveys 2 h apart differ by 1.65 % vs 0.38 % reciprocal.
+# Set from the prior-ensemble innovations (normalised innovation RMS 1-3 per survey) on the first dry check.
+ERT_MODEL_ERR_PCT = float(os.environ.get('REAL_MODEL_ERR', 5.0))
+# The reciprocal error of a quadrupole persists over the surveys (lag-1 correlation ~0.7, ~0.6 at lag 5 on NC),
+# and ES-MDA stacks every survey in ONE data vector with a diagonal R: the same error is counted several times.
+# True: variance x (row sum of the survey x survey error correlation) per survey (~8-13 on NC, sigma x ~3).
+ERT_TIME_CORR_INFLATION = os.environ.get('REAL_TIME_INFL', '1') == '1'
+# Surveys not assimilated: survey 0 (T0) has a 2.6 % median reciprocal error and 782 zero-current rows.
+ERT_SKIP_SURVEYS = tuple(int(x) for x in os.environ.get('REAL_SKIP_SURVEYS', '0').split(',') if x.strip())
 # Noise on the ENSEMBLE predictions must be 0 (metadata_ERT['fwdNoiseLevel']): the
 # observation error is already in R and in the perturbed observations (perturb_obs),
 # adding forward noise to every member's prediction double counts it (and is drawn
@@ -150,6 +168,9 @@ assert not _prob, "ERT schedule problems:\n  " + "\n  ".join(_prob)
 print("infiltration start:", INFILTRATION_START)
 for _k in sorted(ERT_TIMES_H):
     print(f"  survey {_k:2d}  {_acq[_k]}  ->  {ERT_TIMES_H[_k]:8.2f} h since irrigation")
+if ERT_SKIP_SURVEYS:
+    ERT_TIMES_H = {k: v for k, v in ERT_TIMES_H.items() if k not in ERT_SKIP_SURVEYS}
+    print(f"surveys NOT assimilated (ERT_SKIP_SURVEYS): {list(ERT_SKIP_SURVEYS)}")
 # CATHY t=0 is IRR_START_HOUR before irrigation, so times are shifted by this
 # period (same role as stabilizePeriod in farming_DA_ERT3d.py)
 STABILIZE_PERIOD = IRR_START_HOUR * HOUR      # [s]
@@ -181,6 +202,8 @@ A_ARCHIE, M_ARCHIE, N_ARCHIE = 0.3, 1.7, 1.7
 #   'nc_ERT_ic_VGP_Archie_pert'      VGP + Archie (a_Archie, m_Archie, n_Archie) perturbed, only the states updated
 #   'nc_ERT_ic_VGP_pert_Archie_upd'  VGP perturbed only; the 3 Archie parameters updated with the states
 #   'nc_ERT_ic_VGP_Archie_upd'       VGP + Archie updated (48 parameters)
+#   'nc_ERT_ic_SATn_Ks_Archie_an_upd' real-data plan 2026-12-17 (twin lessons): psi_s, n, Ks per material +
+#                                    Archie a, n updated; thetar_VG and m_Archie fixed (11 parameters + ic)
 #   Archie: scalar (one value for the whole domain), rFluid_Archie stays fixed (collinear with a_Archie).
 SCENARIO_FILE = P.scenario_real          # [scenarios].real of data_path.toml (default notebook/scenario_nc_ERT.toml)
 # 2026-10-21, first '_upd' run (NENS = 32, 5 %): the first analysis threw 40+ of the 45 VGP out of their
@@ -538,11 +561,42 @@ ERT_STRICT = True        # (only if ERT_SKIP_FAILED=False) True (default) = stop
 import traceback, warnings
 _fwd_problems = []
 _filt_dir = os.path.join(path2prj, da_name, 'ert_filtered'); os.makedirs(_filt_dir, exist_ok=True)   # per run (was shared: race when scenarios run in parallel)
+import re as _re
+def _survey_of(fname):
+    return int(_re.search(r't(\d+)\.[a-z]+$', os.path.basename(fname)).group(1))
+ERT_ERR_PCT = {}                       # survey -> relative error [%] given to read_observations
+_EM = None
+if ERT_ERR_MODEL == 'reciprocal':
+    import ert_error_model as EEM
+    from ert_data import filter_tldat as filter_tldat_keys
+    _EM = EEM.build_error_model(os.path.dirname(os.path.dirname(ert_files[0])),     # raw csv next to procdata/
+                                sorted(_survey_of(f) for f in ert_files),
+                                model_pct=ERT_MODEL_ERR_PCT, time_corr=ERT_TIME_CORR_INFLATION,
+                                prefix=_re.match(r'(.+t)\d+\.[a-z]+$', os.path.basename(ert_files[0])).group(1))
+    ERT_ERR_PCT = {s: _EM.error_pct(s) for s in _EM.surveys}
+    print("ERT error model (reciprocal pairs, ert_error_model.py): bad electrodes", _EM.bad_electrodes)
+    print(_EM.report[['recip_med_pct', 'recip_p90_pct', 'b_pct', 'n_kept', 'inflation',
+                      'err_meas_pct', 'err_pct']].round(2).to_string())
+    _EM.report.to_csv(os.path.join(_filt_dir, 'ert_error_report.csv'))
+    _EM.time_corr.to_csv(os.path.join(_filt_dir, 'ert_error_time_corr.csv'))
+    try:
+        EEM.plot_report(_EM, os.path.join(_filt_dir, 'ert_error_report.png'))
+    except Exception as _e:                      # figure only
+        print("  (error-report figure skipped:", _e, ")")
+elif ERT_ERR_MODEL != 'flat':
+    raise ValueError(f"ERT_ERR_MODEL = {ERT_ERR_MODEL!r}: 'reciprocal' or 'flat'")
 _filtered, _kept_stamps, _kept_times, _skipped = [], [], [], []
 for f, _ts, _at in zip(ert_files, obs_stamps, assim_times):
     dst = os.path.join(_filt_dir, os.path.basename(f))
     # 1) drop the rows flagged bad by the processing (err = 999.99) -> dst
     n_valid, n_tot = filter_tldat(f, dst, min_abs_r=ERT_MIN_ABS_R)
+    if _EM is not None:
+        # 1b) keep only the quadrupoles that pass the raw normal/reciprocal filter chain in this survey
+        _tmp = dst + '.tmp'
+        n_valid, _ = filter_tldat_keys(dst, _tmp, keep_keys=_EM.keep_keys[_survey_of(f)])
+        os.replace(_tmp, dst)
+        print(f"  {os.path.basename(f)}: {n_valid} quadrupoles pass the reciprocal filter chain, "
+              f"error {ERT_ERR_PCT[_survey_of(f)]:.2f} %")
     n_keep = n_valid
     if ERT_FWD_TOL is not None:
         # 2) homogeneous-medium test of the forward on the SAME mesh and quadrupoles as the DA.
@@ -581,18 +635,26 @@ if _fwd_problems:
     warnings.warn("ERT forward test FAILED, assimilation continues on a reduced/biased set of "
                   "quadrupoles:\n  " + "\n  ".join(_fwd_problems), RuntimeWarning)
 
+def _err_of(fname):
+    """Relative data error [%] of one survey file: the reciprocal model, or the flat ERT_DATA_ERR
+    (open loop: OBS_ERR = 1e99 whatever the model)."""
+    if not WITH_DA or not ERT_ERR_PCT:
+        return OBS_ERR
+    return ERT_ERR_PCT[_survey_of(fname)]
+
+
 dict_obs = {}
 for fname, tt in zip(ert_files, obs_stamps):
     dict_obs = read_observations(
         dict_obs,
         fname,
         data_type='ERT',
-        data_err=OBS_ERR,
+        data_err=_err_of(fname),
         show=False,
         tA=tt,                                # START of the window (exact float, compared with ==)
         obs_cov_type=ERT_COV_TYPE,
         elecs=elecs,                          # RAW pygimli frame (see note in section 3)
-        meta=metadata_ERT,
+        meta=dict(metadata_ERT, dataErr=_err_of(fname)),
         datetime=None,
     )
 
