@@ -370,7 +370,12 @@ DA_CONFIG = DAConfig(
 )
 
 # path2prj: defined with the console log, at the top of the script
-RUN_TAG = SCENARIO + ('_mat' if VGP_CONTROL == 'material' else '')   # separate folder per VGP control
+# Validation by time split (Ben 2026-12-17): REAL_TRAIN_UNTIL = last survey ASSIMILATED (e.g. 14: surveys 1-14 =
+# 9-12 Oct); the model still runs through every survey and the later ones are HELD OUT and scored on the posterior
+# (pyCATHY run_DA_esmda(n_assimilate=...), result.holdout: reduced chi-square per held-out survey). Empty = all
+# surveys assimilated (final run).
+TRAIN_UNTIL = int(os.environ['REAL_TRAIN_UNTIL']) if os.environ.get('REAL_TRAIN_UNTIL') else None
+RUN_TAG = SCENARIO + ('_mat' if VGP_CONTROL == 'material' else '') + (f'_train{TRAIN_UNTIL}' if TRAIN_UNTIL else '')
 da_name = f'{CASE}_ERT_ESMDA_' + ('withDA_' if WITH_DA else 'withoutDA_') + RUN_TAG
 OBS_ERR = ERT_DATA_ERR if WITH_DA else 1e99   # open loop: R huge (finite in float64)
 
@@ -891,7 +896,14 @@ print(f'[ES-MDA] VGP_CONTROL = {VGP_CONTROL} | PARAM_BOUNDS_MODE = {PARAM_BOUNDS
       f'{len(_names)} updated parameters | NENS = {NENS} | n_iter = {ESMDA_N_ITER} '
       f'({ESMDA_ALPHA_SCHEDULE}) | log10 = {USE_LOG_OBS}')
 print('[ES-MDA] updated:', _names)
+N_ASSIMILATE = None
+if TRAIN_UNTIL:
+    _surv_kept = [_survey_of(f) for f in ert_files]           # surveys in time order, as the observation plan
+    N_ASSIMILATE = sum(1 for _s in _surv_kept if _s <= TRAIN_UNTIL)
+    print(f"[ES-MDA] training: surveys {_surv_kept[:N_ASSIMILATE]} assimilated, "
+          f"{_surv_kept[N_ASSIMILATE:]} held out (scored on the posterior)")
 result = simuDA.run_DA_esmda(
+    n_assimilate=N_ASSIMILATE,
     dict_obs=dict_obs,
     list_parm2update=list_parm2update,
     dict_parm_pert=var_per_dict_stacked,
@@ -941,6 +953,27 @@ else:                                  # 45 parameters: misfit only, the table a
 _figfile = os.path.join(_prj, simuDA.project_name + '_esmda_diagnostics.png')
 _fig.savefig(_figfile, dpi=150, bbox_inches='tight')
 print("figure:", _figfile)
+# Prior / posterior predictions vs the data, per survey, for prior_check_real.py (small: float32, the data as the
+# filter sees them, log10(rhoa) when USE_LOG_OBS). Rows = the usable data of the ASSIMILATED surveys in time order.
+try:
+    from pyCATHY.DA.esmda_cathy import stack_data, split_plan
+    _plan_fit = split_plan(_plan, N_ASSIMILATE)[0] if N_ASSIMILATE else _plan
+    _obs = stack_data(simuDA, _plan_fit)
+    _raw_survey = np.concatenate([[_survey_of(ert_files[i])] * n for i, _k, n in _obs.layout])
+    _sd = np.sqrt(np.diag(_obs.cov) if np.ndim(_obs.cov) == 2 else np.asarray(_obs.cov, float))
+    np.savez_compressed(os.path.join(_prj, simuDA.project_name + '_prior_check.npz'),
+                        obs=_obs.data, sd=_sd, survey=_raw_survey[_obs.keep], use_log=_obs.use_log,
+                        pred_prior=np.asarray(result.prediction_history[0], np.float32),
+                        pred_post=np.asarray(result.prediction_history[-1], np.float32),
+                        valid=result.valid, case=CASE, scenario=SCENARIO, with_da=WITH_DA,
+                        holdout=json.dumps(result.holdout or {}))
+    print("prior/posterior predictions for prior_check_real.py:",
+          os.path.join(_prj, simuDA.project_name + '_prior_check.npz'))
+except Exception as _e:                                       # diagnostics only, never lose the run for it
+    print("(prior-check file not written:", _e, ")")
+if result.holdout:
+    print("held-out surveys (reduced chi-square of the posterior):",
+          dict(zip(result.holdout['times'], np.round(result.holdout['misfit'], 2))))
 import dataclasses
 _to_save = result if SAVE_PREDICTIONS else dataclasses.replace(result, prediction_history=[])
 with open(os.path.join(_prj, simuDA.project_name + '_esmda_result.pkl'), 'wb') as _f:
