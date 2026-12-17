@@ -301,7 +301,7 @@ of weak-signal quadrupoles (see nc_model.unreliable_quadrupoles: homogeneous tes
 **Still open: names to decide (not proposed without reading what each one is used for)**
 
 - `forward_cathy_hc.py`, `compare_sensors_vs_model.py`, `nb4_*`, `nb4a_*`
-- `da_ert_seq_real_nc*.py`, `da_ert_esmda_real_nc.py`, `plot_6_ESMDA_synthetic.py`, `da_plot_helpers.py`
+- `da_ert_seq_real_nc*.py`, `da_ert_esmda_real.py`, `plot_6_ESMDA_synthetic.py`, `da_plot_helpers.py`
 - `nc_model.py` / `model_config.py`, `ert_*.py`
 
 **Why the plotters are not split yet**

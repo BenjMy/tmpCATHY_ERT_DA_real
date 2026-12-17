@@ -5,7 +5,7 @@ Hydrological simulation of the Agripolis infiltration test (UNIPD, Oct 2023) wit
 
 | Flavour | Observations | Truth known? | Scripts |
 |---|---|---|---|
-| **Real data** | measured ERT (`st5t<ii>.tldat`, `st1t<ii>.tldat`) | no | `da_ert_seq_real_nc.py` (EnKF / PF), `da_ert_esmda_real_nc.py` (ES-MDA), `da_ert_seq_real_nc_plots.py` |
+| **Real data** | measured ERT (`st5t<ii>.tldat`, `st1t<ii>.tldat`) | no | `da_ert_seq_real_nc.py` (EnKF / PF), `da_ert_esmda_real.py` (ES-MDA), `da_ert_seq_real_nc_plots.py` |
 | **Synthetic twin** | ERT simulated from a known truth (5 % noise) | yes | `synthetic_truth_ert.py` -> `da_ert_synthetic.py` -> `plots_synthetic.py` |
 
 Two soil cases are modelled: **NC** (uncompacted, `nb1`) and **HC** (heavily compacted band, `nb2`).
@@ -41,7 +41,7 @@ notebook/
   forward_model_nc.py, forward_cathy_hc.py, compare_sensors_vs_model.py
                                forward models (NC, HC) and measurement-vs-model comparison
   twin_truth_swc_nc.py, da_swc_twin_nc*  twin experiment on soil moisture (TDR) only
-  da_ert_seq_real_nc*, da_ert_esmda_real_nc.py  real-data ERT DA (sequential EnKF/PF, ES-MDA smoother)
+  da_ert_seq_real_nc*, da_ert_esmda_real.py  real-data ERT DA (sequential EnKF/PF, ES-MDA smoother)
   synthetic_truth_ert.py, da_ert_synthetic.py, plots_synthetic.py (+ plots_synthetic_helpers.py)
                                synthetic ERT twin: truth -> DA -> scores/figures
   model_config.py, nc_model.py case configuration (soil tables, grid, IC, ERT paths) and helpers
@@ -105,10 +105,10 @@ reproduce the historical layout (scripts run from `notebook/`, root = `../`). A 
 - `compare_sensors_vs_model.py`: measured TDR vs model.
 - `twin_truth_swc_nc.py` -> `da_swc_twin_nc.py` (+ `_plots`): small twin experiment assimilating synthetic soil moisture only.
 
-### 4.2 Real-data ERT DA (`da_ert_seq_real_nc.py`, `da_ert_esmda_real_nc.py`)
+### 4.2 Real-data ERT DA (`da_ert_seq_real_nc.py`, `da_ert_esmda_real.py`)
 Biased prior ensemble (from a scenario) -> CATHY forecast per ERT window -> saturation to resistivity (Archie)
 -> pyGIMLi forward on `meshForward.vtk` re-positioned on the CATHY mesh -> update with the measured
-`log10(rhoa)`. `da_ert_seq_real_nc.py` (ex nb5) is sequential (EnKF or particle filter, `REAL_USE_PF=1`); `da_ert_esmda_real_nc.py` (ex nb6_ESMDA) is the smoother
+`log10(rhoa)`. `da_ert_seq_real_nc.py` (ex nb5) is sequential (EnKF or particle filter, `REAL_USE_PF=1`); `da_ert_esmda_real.py` (ex nb6_ESMDA) is the smoother
 (ES-MDA, parameters only, experimental). `WITH_DA = False` (`REAL_WITH_DA=0`) gives the **open loop**
 (data error 1e99, nothing is assimilated).
 
@@ -679,7 +679,7 @@ settings to change one at a time, N). The thresholds are rules of thumb. Tests: 
 | `notebook/nb4_DA_soil3D_nc.py` (+ `_plots`) | `notebook/da_swc_twin_nc.py` (+ `_plots`) |
 | `notebook/nb5_DA_ERT_soil3D_nc.py` (+ `_plots`) | `notebook/da_ert_seq_real_nc.py` (+ `_plots`) |
 | `notebook/nb5_plot_helpers.py` | `notebook/da_plot_helpers.py` |
-| `notebook/nb6_ESMDA_ERT_soil3D_nc.py` | `notebook/da_ert_esmda_real_nc.py` |
+| `notebook/nb6_ESMDA_ERT_soil3D_nc.py` | `notebook/da_ert_esmda_real.py` |
 | `notebook/make_scenario_nc_VGP.py` | `notebook/make_scenario_nc_ert.py` |
 | `notebook/tests/test_nb5_plot_helpers.py`, `test_nb5_dryrun.py`, `nb5_dryrun_script.py` | `test_da_plot_helpers.py`, `test_da_ert_seq_dryrun.py`, `da_ert_seq_dryrun_script.py` |
 

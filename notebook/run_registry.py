@@ -193,7 +193,7 @@ def track(run, path=None, **fields):
 # ---------------------------------------------------------------------------------------------------------
 # backfill: register runs that already exist on disk
 # ---------------------------------------------------------------------------------------------------------
-_REAL = re.compile(r'^NC_ERT_(?P<m>PF_|ESMDA_)?(?P<w>withDA|withoutDA)_(?P<sc>.+?)(?P<mat>_mat)?$')
+_REAL = re.compile(r'^(?P<case>NC|HC)_ERT_(?P<m>PF_|ESMDA_)?(?P<w>withDA|withoutDA)_(?P<sc>.+?)(?P<mat>_mat)?$')
 
 
 def backfill(sim_dir=None, path=None, logs_dir=None):
@@ -236,7 +236,7 @@ def backfill(sim_dir=None, path=None, logs_dir=None):
             _r = _find(have, d, _norm(full))
             if _r and _r['status'] in ('finished', 'failed'):
                 continue
-            upsert(d, path, kind='real', case='NC', scenario=g['sc'], da_type=da, with_da=g['w'] == 'withDA',
+            upsert(d, path, kind='real', case=g['case'], scenario=g['sc'], da_type=da, with_da=g['w'] == 'withDA',
                    status='finished' if ok else 'incomplete', folder=full)
             n += 1
     return n

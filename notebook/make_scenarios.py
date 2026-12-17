@@ -147,6 +147,79 @@ def entries(case, names, biased):
     return out
 
 
+# -----------------------------------------------------------------------------------------------------------
+# COMMON prior (Ben 2026-12-17): NC and HC get the SAME prior for every group of a material, so that any NC vs HC
+# difference of the posterior comes from the data, not from the prior. Pool = the truth values of that material in
+# every (case, zone) of model_config (NC A, HC zone 1 A, HC band = zone 2 A, ...). Centre: midpoint in log space
+# (geometric mean of min and max; n_VG: arithmetic midpoint), sigma = max(default prior width, half-range / 1.5),
+# so every truth lies within ~1.5 sigma. ic: mean of the two ic_true per depth range. thetar_VG is not perturbed
+# (stays at the soil table of each case). Used by the twin runs and the real-data runs (da_ert_esmda_real.py).
+# -----------------------------------------------------------------------------------------------------------
+COMMON_SPAN = 1.5
+
+
+def _pool(name, mat):
+    col = PRIOR[name]["col"]
+    return [float(v[col]) for case in ("NC", "HC") for z, ms in mc.get_case(case)["soil"].items()
+            for m, v in ms.items() if m == mat]
+
+
+def common_value(name, mat):
+    """(centre, sigma) of the common prior of ``name`` for material ``mat``."""
+    v = np.array(_pool(name, mat))
+    lo, hi = v.min(), v.max()
+    if name == "n_VG":
+        c = float(lo + hi) / 2.0
+    else:
+        c = float(np.sqrt(lo * hi))
+    half = max(c - lo, hi - c) / COMMON_SPAN
+    p = PRIOR[name]
+    if name == "Ks" and KS_PRIOR == "lognormal":
+        return float(c), float(max(KS_SIGMA_LOG, np.log(hi / lo) / 2.0 / COMMON_SPAN))
+    base = c * p["cv"] if "cv" in p else p["sd"]
+    return c, float(max(base, half))
+
+
+def common_ic():
+    return [float(np.mean([mc.get_case(c)["ic_true"][i][0] for c in ("NC", "HC")]))
+            for i in range(len(mc.get_case("NC")["ic_true"]))]
+
+
+def common_entries(case, names):
+    """Like ``entries`` with the common NC/HC prior (no bias option: the prior is the same for both cases)."""
+    control = groups(case)[0]
+    gl = groups(case)[2]
+    mats = []
+    for g in gl:
+        layers = g if case == "NC" else g[1]
+        mats.append(next(m for m, ls in LAYERS.items() if layers[0] in ls))
+    out = []
+    for n in names:
+        if n == "ic":
+            ic = common_ic()
+            out.append(dict(name=n, control="material", nom=list(ic), mean=list(ic), sigma=[IC_SIGMA] * len(ic),
+                            type=["None"] * len(ic), bounds=dict(min=IC_BOUNDS[0], max=IC_BOUNDS[1]),
+                            transf=["None"] * len(ic)))
+        elif n in ARCHIE:
+            nom, sd, b = ARCHIE[n]
+            out.append(dict(name=n, control="None", nom=nom, mean=nom, sigma=sd, type="None",
+                            bounds=dict(min=b[0], max=b[1]), transf="None"))
+        else:
+            cs = [common_value(n, m) for m in mats]
+            vals = [float(round(c, 12)) for c, _ in cs]
+            sig = [float(round(sd, 12)) for _, sd in cs]
+            if n == "Ks":
+                allv = [x for m in "ABC" for x in _pool("Ks", m)]
+                b = dict(min=min(allv) / 100.0, max=max(allv) * 100.0)
+                transf = ["log"] * len(gl)
+            else:
+                b = dict(min=PRIOR[n]["bounds"][0], max=PRIOR[n]["bounds"][1])
+                transf = ["None"] * len(gl)
+            out.append(dict(name=n, control=control, nom=vals, mean=list(vals), sigma=sig,
+                            type=["None"] * len(gl), bounds=b, transf=transf))
+    return out
+
+
 def upd_keys(case, names):
     ng = len(groups(case)[2])
     keys = ["St. var."]
@@ -158,8 +231,8 @@ def upd_keys(case, names):
     return keys
 
 
-def block(case, tag, names, updated, comment, biased=True):
-    es = entries(case, names, biased)
+def block(case, tag, names, updated, comment, biased=True, common=False):
+    es = common_entries(case, names) if common else entries(case, names, biased)
     L = [f"# {comment}", f"[scenario.{case}_{tag}]", f"per_name = {lst(names)}",
          f"pert_control_name = {lst(e['control'] for e in es)}"]
     for key, tk in (("type", "per_type"), ("nom", "per_nom"), ("mean", "per_mean"), ("sigma", "per_sigma"),
@@ -187,6 +260,14 @@ MATRIX = [
     ("ic_VGP_Ks_upd", ["ic"] + VGP + ["Ks"],                VGP + ["Ks"],  "ic + VGP + Ks updated"),
     ("full_upd",    ["ic"] + VGP + ["Ks"] + list(ARCHIE),   VGP + ["Ks"] + list(ARCHIE),
      "ic + VGP + Ks + Archie, all updated"),
+]
+# common NC/HC prior (common_entries): twin runs (psi_s, n, Ks) and real-data runs (+ Archie a, m, n)
+COMMON = [
+    ("common_SATn_Ks_upd", ["ic", "SATCELL_VG", "n_VG", "Ks"], ["SATCELL_VG", "n_VG", "Ks"],
+     "COMMON NC/HC prior: psi_s, n, Ks per material updated (thetar fixed at each case's table)"),
+    ("common_SATn_Ks_Archie_upd", ["ic", "SATCELL_VG", "n_VG", "Ks"] + list(ARCHIE),
+     ["SATCELL_VG", "n_VG", "Ks"] + list(ARCHIE),
+     "COMMON NC/HC prior + Archie a, m, n: real-data ES-MDA (da_ert_esmda_real.py, REAL_CASE=NC|HC)"),
 ]
 EXT = [("ic_Ks_Kzr_upd", ["ic", "Ks", "Kz_ratio"], ["Ks", "Kz_ratio"],
         "EXTENSION (library not ready): Ks + Kz_ratio updated; HC: prior ratio 0.1 vs true 0.017")]
@@ -223,6 +304,8 @@ def build(biased=True, kz_ratio=False):
     for case in ("NC", "HC"):
         for tag, names, upd, com in MATRIX:
             text += block(case, tag, names, upd, com, biased) + "\n"
+        for tag, names, upd, com in COMMON:
+            text += block(case, tag, names, upd, com, common=True) + "\n"
         if kz_ratio and case == "HC":
             tag, names, upd, com = EXT[0]
             text += f"# {com}\n# (not written: Kz_ratio unknown to the library; see synthetic_twin_plan.md, section 12)\n\n"

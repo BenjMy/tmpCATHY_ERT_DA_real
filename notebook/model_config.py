@@ -268,7 +268,7 @@ def restore_zone(simu, case='NC', delta=None):
     return zones
 
 
-def setup_model(simu, case='NC', ic_values=None, extra_times=None, soil_overrides=None, delta=None):
+def setup_model(simu, case='NC', ic_values=None, extra_times=None, soil_overrides=None, delta=None, forcing=None):
     """Build the model of `case` on a CATHY/DA object. Returns (DEM, ic_nodes).
 
     ic_values     : layered initial pressure head [[v1], [v2], [v3]] for cfg['ic_ranges'];
@@ -277,6 +277,9 @@ def setup_model(simu, case='NC', ic_values=None, extra_times=None, soil_override
                     list in the truth run and in the DA run.
     soil_overrides: see fill_soil_df / biased_overrides (None = truth parameters).
     delta         : horizontal cell size override [m] (truth and DA must share it).
+    forcing       : optional dict(times, uniform, irr) of real_forcing.build_real_forcing (real data: rain - ET0
+                    on the whole surface, irrigation flux added in the irrigated square); None = the synthetic
+                    forcing of the case (atm_steps), unchanged.
     """
     import pyCATHY.meshtools as mt              # lazy: the pure helpers above need no pyCATHY
     cfg = get_case(case, delta)
@@ -314,8 +317,18 @@ def setup_model(simu, case='NC', ic_values=None, extra_times=None, soil_override
     assert ic_nodes.size == nnod, f"ic has {ic_nodes.size} values, CATHY expects {nnod}"
     simu.update_ic(INDP=1, IPOND=0, pressure_head_ini=ic_nodes)
 
-    times = build_times(extra_times).tolist()
-    simu.update_atmbc(HSPATM=0, IETO=1, time=times, netValue=atm_steps(cfg, times))
+    if forcing is None:
+        times = build_times(extra_times).tolist()
+        steps = atm_steps(cfg, times)
+    else:
+        times = [float(t) for t in forcing['times']]
+        y0, y1, x0, x1 = irrigation_window(cfg)
+        steps = []
+        for u, q in zip(forcing['uniform'], forcing['irr']):
+            a = np.ones((n + 1, n + 1)) * u
+            a[y0:y1, x0:x1] += q
+            steps.append(a)
+    simu.update_atmbc(HSPATM=0, IETO=1, time=times, netValue=steps)
     simu.update_parm(TIMPRTi=times, TRAFLAG=0, VTKF=2, IPRT1=4, **SOLVER)
 
     simu.update_nansfneubc(no_flow=True)

@@ -80,10 +80,14 @@ from pyCATHY.DA.scenario import check_update_parameters, describe_ensemble
 import ert_schedule as ES        # study-level helper (next to this script), not part of pyCATHY
 from pyCATHY.ERT.alignment import (suggest_frame, transform_points, transform_tldat_electrodes,
                            check_ert_cathy_alignment, bounds_from_nodes, ERTAlignmentError)
-from nc_model import (setup_model, HOUR, X, Y, ELEVATION, IRR_START_HOUR, NSTR,
-                      ert_paths, load_ert_electrodes, load_ert_files,
-                      build_times, snap_to_times, obs_window_start, filter_tldat,
-                      unreliable_quadrupoles, scenario_to_material, MATERIAL_LAYERS)
+# Case-generic (REAL_CASE = NC | HC, 2026-12-17): the model of each case comes from model_config.py (the same
+# builder as the twins, HC compacted band included); nc_model.py only provides the NC per-layer -> material helper.
+import model_config as MC
+import make_scenarios as MS
+from model_config import (HOUR, X, Y, ELEVATION, NSTR, load_ert_electrodes,
+                          build_times, snap_to_times, obs_window_start, filter_tldat,
+                          unreliable_quadrupoles, scenario_to_material)
+from nc_model import MATERIAL_LAYERS
 
 # =============================================================================
 # Console log (as the EnKF run: <project>/console_log.txt)
@@ -125,7 +129,19 @@ import project_paths as PP
 import run_registry as RR
 P = PP.get()
 ROOT = P.root_str             # project root from data_path.toml (default: ../)
-COMP_LEVEL = 'no_comp'        # 'heavy_comp' | 'light_comp' | 'no_comp'
+CASE = os.environ.get('REAL_CASE', 'NC').upper()          # 'NC' (st5, uncompacted) | 'HC' (st1, compacted band)
+assert CASE in MC.COMP_LEVEL, f"REAL_CASE={CASE!r}: NC or HC"
+COMP_LEVEL = MC.COMP_LEVEL[CASE]
+# CATHY cell size: the case default of model_config (NC 0.5 m, HC 0.1 m: the compacted band is 0.4 m wide);
+# REAL_DELTA overrides it (e.g. 0.25 for a faster HC test, the band then spans fewer cells).
+REAL_DELTA = float(os.environ['REAL_DELTA']) if os.environ.get('REAL_DELTA') else None
+CFG = MC.get_case(CASE, REAL_DELTA)
+IRR_START_HOUR = CFG['irr_start_hour']
+# Irrigation as logged (infiltration_utils.read_infiltration_log): 300 L / 4 m2 in the log, half used = 150 L
+# = 37.5 mm for NC and HC; NC 30 min from 11:10, HC 62 min from 14:08 (9 Oct 2023). site_params.json
+# INFILTRATION_START (11:00 / 14:00) stays the time reference of the ERT surveys.
+IRR_LOG = {'NC': ('2023-10-09 11:10', 30.0), 'HC': ('2023-10-09 14:08', 62.0)}
+SENSOR_STATION = {'NC': 'st5', 'HC': 'st1'}[CASE]
 ERT_DATA_ERR = 10           # [%] (was 5: with 5 % the innovation was 3.7 sigma at cycle 0 and 14 sigma at cycle 1)   of each |rhoa|: R_ii = (ERT_DATA_ERR/100 * |rhoa_i|)**2
                             #     (metadata_ERT['data_err_unit'] = 'percent'; the old
                             #     default 'absolute' would have meant 5 ohm.m for every datum)
@@ -178,7 +194,8 @@ ERT_TIMES_H = ES.times_h_since_irrigation(_acq, INFILTRATION_START)   # {survey:
 REAL_FORCING = os.environ.get('REAL_FORCING', '1') == '1'
 SPINUP_DAYS = float(os.environ.get('REAL_SPINUP_DAYS', '7')) if REAL_FORCING else 0.0
 IRR_DEPTH_M = float(os.environ.get('REAL_IRR_DEPTH', '0.0375'))
-IRR_DURATION_MIN = 30.0
+IRR_START_LOG = pd.Timestamp(IRR_LOG[CASE][0])
+IRR_DURATION_MIN = IRR_LOG[CASE][1]
 KC = float(os.environ.get('REAL_KC', '1.0'))
 WEATHER_FILE = os.path.join(ROOT, 'data', 'weatherstation_oct23.csv')
 MODEL_START_OFFSET_H = IRR_START_HOUR + 24 * SPINUP_DAYS     # CATHY t=0 is this many hours before irrigation
@@ -233,18 +250,29 @@ SCENARIO_FILE = P.scenario_real          # [scenarios].real of data_path.toml (d
 # Retry with more members and a larger data error (NENS, ERT_DATA_ERR below). If it still collapses:
 # '_pert_Archie_upd' first (removes the global bias), then VGP.
 # SCENARIO = 'nc_ERT_ic_VGP_upd'
-SCENARIO = os.environ.get('REAL_SCENARIO', 'nc_ERT_ic_VGP_pert')   # run_twin.sh real-esmda loops over it
+SCENARIO = os.environ.get('REAL_SCENARIO', 'nc_ERT_ic_VGP_pert' if CASE == 'NC' else 'HC_common_SATn_Ks_Archie_upd')   # run_twin.sh real-esmda loops over it
 # SCENARIO = 'nc_ERT_ic_VGP_pert_Archie_upd'
 # SCENARIO = 'nc_ERT_ic_VGP_Archie_upd'
 
 
 
 
-with open(SCENARIO_FILE, 'rb') as f:
-    scenario_selected = tomllib.load(f)['scenario'][SCENARIO]
-# prior mean of the (homogeneous) initial pressure head: from the scenario, so the
+# Two scenario formats:
+#   '<CASE>_...' (e.g. 'NC_common_SATn_Ks_Archie_upd', 'HC_common_SATn_Ks_Archie_upd'): generated on the fly by
+#       make_scenarios.build() (same blocks as scenarios_twin.toml): VGP already per material ('material' NC,
+#       'zone_material' HC), ic one value per depth range. The COMMON NC/HC prior lives there (Ben 2026-12-17).
+#   'nc_ERT_...' : scenario_nc_ERT.toml (per-layer VGP converted to materials below), NC only.
+TWIN_FORMAT = SCENARIO.startswith(f'{CASE}_')
+if TWIN_FORMAT:
+    scenario_selected = tomllib.loads(MS.build())['scenario'][SCENARIO]
+else:
+    assert CASE == 'NC', f"scenario {SCENARIO!r} is NC only (scenario_nc_ERT.toml): use '{CASE}_common_...'"
+    with open(SCENARIO_FILE, 'rb') as f:
+        scenario_selected = tomllib.load(f)['scenario'][SCENARIO]
+# prior mean of the initial pressure head: from the scenario, so the
 # biased prior given to setup_model cannot differ from the perturbed one
 IC_PRIOR_MEAN = scenario_selected['per_mean'][scenario_selected['per_name'].index('ic')]
+IC_PRIOR_MEANS = [float(v) for v in IC_PRIOR_MEAN] if isinstance(IC_PRIOR_MEAN, list) else [float(IC_PRIOR_MEAN)] * 3
 # VGP control: 'layers' (one parameter per layer, 3 x 15 = 45) or 'material' (one per material A/B/C,
 # 3 x 3 = 9: layers MATERIAL_LAYERS of nc_model.py). 'material' converts the scenario at run time and
 # prints every change; with NENS = 32-100 the 45-parameter update is rank deficient.
@@ -252,7 +280,7 @@ VGP_CONTROL = 'material'
 # Out-of-bounds analysed parameters: 'clip' (all go to the same bound: the spread collapses) or
 # 'reflect' (folded back into the bounds, the spread survives).
 PARAM_BOUNDS_MODE = 'reflect'
-if VGP_CONTROL == 'material':
+if VGP_CONTROL == 'material' and not TWIN_FORMAT:
     scenario_selected = scenario_to_material(scenario_selected, MATERIAL_LAYERS)
 
 # Transform of the UPDATED Archie parameters (the EnKF is linear and unbounded). First '_Archie_upd'
@@ -282,8 +310,10 @@ scenario_selected['transf_type'] = _tr_list
 # 'St. var.' stays in the list (the library ignores it for the smoother).
 ESMDA_ESTIMATE_IC = True
 list_parm2update = list(scenario_selected['listUpdateParm'])   # 'St. var.' + updated parameters
-if ESMDA_ESTIMATE_IC and 'ic' not in list_parm2update:
-    list_parm2update.append('ic')
+if ESMDA_ESTIMATE_IC and not any(str(k).startswith('ic') for k in list_parm2update):
+    # one key per ic group (ic0, ic1, ic2: scenario 'ic_layers') or 'ic' for the old scalar ic
+    list_parm2update += ([f'ic{_k}' for _k in range(len(IC_PRIOR_MEAN))] if isinstance(IC_PRIOR_MEAN, list)
+                         else ['ic'])
 
 NENS = int(os.environ.get('REAL_NENS', 100))                    # was 32: too few for 45 updated parameters (runtime ~3x; use 64 for a quick test)
 SEED = int(os.environ.get('REAL_SEED', 42))                     # ensemble perturbations (np.random) and DAConfig.seed
@@ -341,7 +371,7 @@ DA_CONFIG = DAConfig(
 
 # path2prj: defined with the console log, at the top of the script
 RUN_TAG = SCENARIO + ('_mat' if VGP_CONTROL == 'material' else '')   # separate folder per VGP control
-da_name = ('NC_ERT_ESMDA_withDA_' if WITH_DA else 'NC_ERT_ESMDA_withoutDA_') + RUN_TAG
+da_name = f'{CASE}_ERT_ESMDA_' + ('withDA_' if WITH_DA else 'withoutDA_') + RUN_TAG
 OBS_ERR = ERT_DATA_ERR if WITH_DA else 1e99   # open loop: R huge (finite in float64)
 
 # =============================================================================
@@ -351,13 +381,13 @@ da_dir = os.path.join(path2prj, da_name)
 if os.path.exists(da_dir):
     shutil.rmtree(da_dir)
 
-REG = RR.track(da_name, kind='real', case='NC', scenario=SCENARIO, da_type='esmda', nens=NENS, seed=SEED,
+REG = RR.track(da_name, kind='real', case=CASE, scenario=SCENARIO, da_type='esmda', nens=NENS, seed=SEED,
                with_da=WITH_DA, folder=os.path.abspath(da_dir))
 simuDA = DA(dirName=path2prj, prj_name=da_name)
 
 # survey files and their CATHY times (needed BEFORE building the model so that
 # every ERT time exists in the atmbc/output time vector)
-sched = load_ert_files(ROOT, COMP_LEVEL, ERT_TIMES_H, STABILIZE_PERIOD)
+sched = MC.load_case_ert_files(ROOT, CASE, ERT_TIMES_H, STABILIZE_PERIOD)
 ert_files = sched['file'].tolist()
 ert_times = sched['t_s'].tolist()
 print("ERT times [h]:", np.asarray(ert_times) / HOUR)
@@ -368,11 +398,13 @@ if REAL_FORCING:
     from real_forcing import build_real_forcing
     FORCING = build_real_forcing(WEATHER_FILE, t0=INFILTRATION_START - pd.Timedelta(hours=MODEL_START_OFFSET_H),
                                  t_end_s=float(np.ceil(max(ert_times) / HOUR) * HOUR),
-                                 irr_start=INFILTRATION_START, irr_duration_min=IRR_DURATION_MIN,
+                                 irr_start=IRR_START_LOG, irr_duration_min=IRR_DURATION_MIN,
                                  irr_depth_m=IRR_DEPTH_M, extra_times=ert_times, kc=KC)
     print("real forcing:", {k: (round(v, 2) if isinstance(v, float) else v) for k, v in FORCING['info'].items()})
-setup_model(simuDA, [[IC_PRIOR_MEAN]] * 3, extra_times=ert_times, forcing=FORCING)
+MC.setup_model(simuDA, CASE, ic_values=[[v] for v in IC_PRIOR_MEANS], extra_times=ert_times,
+               forcing=FORCING, delta=REAL_DELTA)
 simuDA.run_preprocessor()
+MC.restore_zone(simuDA, CASE, REAL_DELTA)      # the preprocessor resets prepro/zone to 1s (HC band)
 simuDA.run_processor(IPRT1=3)
 
 # The VGP prior is centred on the per-layer nominals of the scenario file. Compare them
@@ -380,7 +412,10 @@ simuDA.run_processor(IPRT1=3)
 # a mismatch is a biased prior nobody asked for (warn, it may be an intended bias test).
 SOIL_COLUMN = {'SATCELL_VG': 'VGPSATCELL', 'n_VG': 'VGNCELL', 'thetar_VG': 'VGRMCCELL'}
 _soil_table = simuDA.read_inputs('soil')[0]
-for _i, _n in enumerate(scenario_selected['per_name']):
+if TWIN_FORMAT:
+    print(f"scenario {SCENARIO}: prior from make_scenarios (common NC/HC prior for '*_common_*': centred between the "
+          "NC and HC soil tables BY DESIGN, so no comparison with this case's soil table)")
+for _i, _n in enumerate(scenario_selected['per_name'] if not TWIN_FORMAT else []):
     if _n not in SOIL_COLUMN:
         continue
     _nom = np.asarray(scenario_selected['per_nom'][_i], dtype=float)
@@ -425,7 +460,7 @@ simuDA.set_Archie_parm(
 # 3. Forward ERT mesh -> CATHY coordinates
 # =============================================================================
 # --- ERT mesh, sequence, electrodes (nc_model helpers) -------------------------
-_paths = ert_paths(ROOT, COMP_LEVEL)
+_paths = MC.ert_paths(ROOT, CASE)
 ERT_MESH_FILE, sequenceERT = _paths['mesh'], _paths['sequence']
 data_format = 'pygimli'
 for f in (ERT_MESH_FILE, sequenceERT):
@@ -618,9 +653,9 @@ elif ERT_ERR_MODEL != 'flat':
     raise ValueError(f"ERT_ERR_MODEL = {ERT_ERR_MODEL!r}: 'reciprocal' or 'flat'")
 # Temperature correction to 25 degC (plan 2026-12-17; sigma_w = 588 uS/cm taken at 25 degC): the soil
 # cools from ~22 to ~15-18 degC at 15-30 cm after 15 Oct, i.e. a ~5-9 % rise of rho that is NOT water.
-# Sensor station st5 (5TE at 15/30/50 cm) is the one of the NC plot. ert_temperature.py, alpha = 2 %/degC.
+# Sensor station of the plot (5TE at 15/30/50 cm): st5 = NC, st1 = HC. ert_temperature.py, alpha = 2 %/degC.
 ERT_TEMP_CORR = os.environ.get('REAL_TEMP_CORR', '1') == '1'
-ERT_TEMP_SENSORS = os.path.join(ROOT, 'data', 'sensors', 'st5.csv')
+ERT_TEMP_SENSORS = os.path.join(P.sensors_dir, SENSOR_STATION + '.csv')
 if ERT_TEMP_CORR:
     import ert_temperature as ETC
     _soilT = ETC.read_sensor_temperature(ERT_TEMP_SENSORS)
