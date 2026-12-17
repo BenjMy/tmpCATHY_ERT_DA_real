@@ -1,7 +1,7 @@
-# Dry run of nb5_DA_ERT_soil3D_nc.py with the heavy I/O stubbed (CATHY object, ERT readers,
+# Dry run of da_ert_seq_real_nc.py with the heavy I/O stubbed (CATHY object, ERT readers,
 # pyvista). Everything else is REAL: scenario validation, perturbate / perturbate_parm,
 # describe_ensemble, check_time_alignment, DAConfig, nc_model helpers.
-#   python tests/nb5_dryrun_script.py          (or NB5_DRYRUN=1 pytest tests/test_nb5_dryrun.py: same, in a subprocess)
+#   python tests/da_ert_seq_dryrun_script.py          (or NB5_DRYRUN=1 pytest tests/test_da_ert_seq_dryrun.py: same, in a subprocess)
 # KNOWN STALE (2026-12-17): nb5 now reads the forward mesh with pygimli.load and checks the CATHY vtk; the stubs below
 # (empty mesh.vtk, Mesh without n_cells / cell_centers) predate that, so pygimli segfaults on the empty file.
 import os
@@ -28,7 +28,7 @@ import nc_model
 import pyCATHY.DA.cathy_DA as cathy_DA
 import pyCATHY.DA.observations as observations
 from pyCATHY.DA.analysis import DAConfig
-from make_scenario_nc_VGP import NOMINAL, MATERIALS
+from make_scenario_nc_ert import NOMINAL, MATERIALS
 
 NSTR = nc_model.NSTR
 CALLS = {}
@@ -120,13 +120,13 @@ def run_nb5(scenario="nc_ERT_ic_VGP_pert", soil_shift=0.0):
     old = [(m, n, getattr(m, n)) for m, n, _ in patches]
     for m, n, v in patches:
         setattr(m, n, v)
-    src = open(os.path.join(HERE, "nb5_DA_ERT_soil3D_nc.py")).read()
+    src = open(os.path.join(HERE, "da_ert_seq_real_nc.py")).read()
     src = src.replace("SCENARIO = 'nc_ERT_ic_VGP_pert'", f"SCENARIO = '{scenario}'")
     src = src.replace("ROOT = '../'", f"ROOT = '{tmp}/'").replace('path2prj = "../simulations/"', f'path2prj = "{tmp}/sim/"')
     cwd = os.getcwd(); os.chdir(tmp)
     import shutil; shutil.copy(os.path.join(HERE, "scenario_nc_ERT.toml"), tmp)
     try:
-        ns = {"__name__": "nb5_dry", "__file__": os.path.join(HERE, "nb5_DA_ERT_soil3D_nc.py")}
+        ns = {"__name__": "nb5_dry", "__file__": os.path.join(HERE, "da_ert_seq_real_nc.py")}
         exec(compile(src, "nb5", "exec"), ns)
     finally:
         os.chdir(cwd)
@@ -204,7 +204,7 @@ for f in os.listdir(HERE):
 bad = [l for l, ok in checks if not ok]
 
 
-def test_nb5_dryrun_checks():                     # pytest: the checks above ran at import
+def test_da_ert_seq_dryrun_checks():                     # pytest: the checks above ran at import
     assert not bad, f"{len(bad)} FAILED: {bad}"
 
 

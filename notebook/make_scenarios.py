@@ -3,7 +3,7 @@
 # =============================================================================
 # python make_scenarios.py [--out scenarios_twin.toml] [--kz-ratio] [--no-bias]
 #
-# Replaces make_scenario_nc_VGP.py. One TOML, [scenario.<CASE>_<name>], read by nb7.
+# Replaces make_scenario_nc_ert.py. One TOML, [scenario.<CASE>_<name>], read by nb7.
 #
 # Controls (pyCATHY, patch pycathy_twin_fixes.patch):
 #   NC : 'material'      -> 3 groups (A 0-5, B 6-8, C 9-14), written in the single zone

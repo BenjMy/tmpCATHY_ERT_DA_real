@@ -2,7 +2,7 @@
 # Agripolis 3D hydro (NC) + Data Assimilation of soil moisture (twin experiment)
 # =============================================================================
 # Same structure as DA_ERT_part2_runDA.py, with the nb1 model (nc_model.py).
-#   STEP A  (nb4a_DA_solution_soil3D_nc.py, run first)
+#   STEP A  (twin_truth_swc_nc.py, run first)
 #           truth run -> synthetic VWC at 15/30/50 cm (+ noise)
 #   STEP B  this script: DA / open-loop project with a biased prior ensemble
 #   STEP C  this script: assimilate the synthetic VWC with EnKF

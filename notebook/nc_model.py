@@ -1,8 +1,8 @@
 # =============================================================================
 # Shared nb1 model definition (Agripolis 3D, uncompacted soil)
 # =============================================================================
-# Used by nb4a_DA_solution_soil3D_nc.py (truth run) and
-# nb4_DA_soil3D_nc.py (DA / open-loop run) so both share exactly the same setup.
+# Used by twin_truth_swc_nc.py (truth run) and
+# da_swc_twin_nc.py (DA / open-loop run) so both share exactly the same setup.
 import numpy as np
 import pandas as pd
 import pyCATHY.meshtools as mt

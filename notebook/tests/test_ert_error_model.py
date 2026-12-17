@@ -1,5 +1,5 @@
 # Tests of ert_error_model.py (reciprocal error model, filter chain, time correlation), of the keep_keys
-# option of ert_data.filter_tldat and of the scenario generator make_scenario_nc_VGP.py. numpy/pandas only.
+# option of ert_data.filter_tldat and of the scenario generator make_scenario_nc_ert.py. numpy/pandas only.
 #   cd notebook && python -m pytest tests/test_ert_error_model.py
 import os
 import tomllib
@@ -10,7 +10,7 @@ import pytest
 
 import ert_data as D
 import ert_error_model as M
-import make_scenario_nc_VGP as G
+import make_scenario_nc_ert as G
 
 NB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW_NC = os.path.join(NB, '..', 'data', '3d', 'st5NC')

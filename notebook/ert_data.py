@@ -146,7 +146,7 @@ def reference_grid(elecs, h=0.05, pad=0.3, extent=40.0, growth=1.35):
     return mesh
 
 
-def layered_reference_check(mesh_file, scheme_file, tol=0.10, ref_tol=0.02, layers=LAYERED_REF_MODEL,
+def layered_reference_check(mesh_file, scheme_file, tol=0.10, ref_tol=0.05, layers=LAYERED_REF_MODEL,
                             cache_dir=None, verbose=True):
     """Bool mask (True = unreliable) over the rows of ``scheme_file``, from a LAYERED model.
 
@@ -155,7 +155,8 @@ def layered_reference_check(mesh_file, scheme_file, tol=0.10, ref_tol=0.02, laye
     rows off by more than ``tol`` are unreliable. Rows where the reference itself misses the analytic
     homogeneous half-space by more than ``ref_tol`` are flagged too (cannot be checked). The homogeneous
     test (``unreliable_quadrupoles``) cannot fail with singularity removal: this one can.
-    NC survey 1 (2026-12-17): ~1 % median bias, ~70-110 of 4,790 rows flagged with tol = 10 %.
+    NC survey 1 (2026-12-17): median +1 %, 5-95 % [0.97, 1.04]; 148 of 4,790 rows flagged (108 off by
+    > 10 %, 59 where the reference grid is > 5 % off the half-space; ~6 min once).
 
     Takes minutes (reference grid ~2e5 cells, 2 forwards): with ``cache_dir`` the result is stored per
     (mesh file, quadrupoles, layers, tol) and reused for every survey with the same sequence."""
