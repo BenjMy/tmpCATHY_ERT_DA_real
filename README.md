@@ -12,6 +12,9 @@ Two soil cases are modelled: **NC** (uncompacted, `nb1`) and **HC** (heavily com
 Everything is driven from `notebook/`; `notebook/run_twin.sh` is the single entry point.
 
 > The scripts need pyCATHY (with the twin patches), CATHY (Fortran, compiled by pyCATHY) and pyGIMLi.
+> The generic DA diagnostics and the hypothesis framework are a separate package,
+> [da_diagnostics](https://github.com/BenjMy/da_diagnostics): `pip install git+https://github.com/BenjMy/da_diagnostics`,
+> or clone it next to this repository (`[code].da_diagnostics` in `data_path.toml`, default `../da_diagnostics`).
 > Parts of this README (paths, run registry) describe code that was tested without CATHY/pyGIMLi
 > (unit tests and stubs only); see [Status and limits](#status-and-limits).
 
@@ -33,7 +36,7 @@ data/
     synthetic/<CASE>/          written by nb6: truth_<CASE>.pkl, procdata/*.tldat, tdr_synth_<CASE>.csv
   2d/                          2D time-lapse inversions (pre-processing, not used by the DA)
 notebook/
-  project_paths.py             reads data_path.toml (every script imports it)
+  project_paths.py             reads data_path.toml (every script imports it); use_da_diagnostics() finds the package
   run_registry.py, run_manifest.py  run registry (csv) and per-run reproducibility manifest
   forward_model_nc.py, nb2_*, nb3_*  forward models (NC, HC) and measurement-vs-model comparison
   nb4*, nb4a*                  twin experiment on soil moisture (TDR) only
@@ -747,8 +750,12 @@ identified-combination output (`--n-eff`), an NC/HC contrast from the inverted E
 
 ### Hypothesis framework (exists; EnKF / PF only)
 Tests that **compare variants over several seeds** and give a verdict (BETTER / WORSE / INCONCLUSIVE). One script triple per
-hypothesis in `notebook/`: `run_hyp<n>.py` -> `summarise_hyp<n>.py` -> `plot_hyp<n>.py`; shared code in `hyp_specs.py` / `hyp_common.py`;
-results in `<simulations>_hyp/` (path from `data_path.toml`). Full documentation: `notebook/README_unbiased_collapse_study.md`.
+hypothesis in `notebook/`: `run_hyp<n>.py` -> `summarise_hyp<n>.py` -> `plot_hyp<n>.py`; results in `<simulations>_hyp/`
+(path from `data_path.toml`). Full documentation: `notebook/README_unbiased_collapse_study.md`.
+The machinery (seed rule, report, templates `Pairwise` / `VsBaseline` / `Ladder` / `CentredPriorCalibratedOpenLoop`) is in
+[da_diagnostics](https://github.com/BenjMy/da_diagnostics) (`da_diagnostics.hypotheses`). This repository only has the CATHY
+adapter `hyp_common.py` (`TwinStudy`: how a variant runs through `run_study.py`, where `figures_nb8/<case>/summary.csv` is) and the
+five hypotheses `hyp_specs.py` (H2 = `Pairwise`, H3 = `Ladder`, H5 = `VsBaseline`, H1 = `CentredPriorCalibratedOpenLoop`, H4 own).
 
 | Hyp | Question |
 |---|---|
@@ -833,4 +840,7 @@ and gives the same posterior as an uninterrupted run (tested). A checkpoint of a
 is ignored with a warning; without `--resume` an old checkpoint is deleted. Passes before the resume point are not replayed
 through the output callback. Run long jobs with `systemd-run --user` or `tmux`, not a bare `nohup`.
 
-The generic checks, comparison rules, identifiability and a simulator-free toy twin live in `da_diagnostics/` (own README, tests, examples).
+The generic checks, scores, PF genealogy, prior checks, comparison rules, identifiability, the hypothesis framework and
+simulator-free toy twins live in the separate package [da_diagnostics](https://github.com/BenjMy/da_diagnostics) (own README,
+tests, examples). Thin users here: `run_checks.py`, `identifiability_from_esmda.py`, `pf_inbreeding.py`, `prior_bias_check.py`,
+`mean_offset_budget.py`, `lighter_protocol.py accept`, `plots_synthetic_helpers.py` (scores), `hyp_common.py` / `hyp_specs.py`.

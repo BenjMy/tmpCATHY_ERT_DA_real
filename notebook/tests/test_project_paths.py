@@ -59,3 +59,18 @@ def test_pycathy_must_contain_package(tmp_path):
     P = PP.ProjectPaths(_write(tmp_path, '[code]\npycathy = "nowhere"\n'))
     with pytest.raises(AssertionError):
         P.setup_sys_path()
+
+
+def test_da_diagnostics_clone_path_and_import(tmp_path):
+    clone = tmp_path / 'dad'
+    (clone / 'da_diagnostics').mkdir(parents=True)
+    P = PP.ProjectPaths(_write(tmp_path, f'[code]\nda_diagnostics = "{clone}"\n'))
+    assert P.da_diagnostics == str(clone)
+    import sys
+    P.setup_da_diagnostics()
+    assert sys.path[0] == str(clone)
+    sys.path.remove(str(clone))
+    missing = PP.ProjectPaths(_write(tmp_path, '[code]\nda_diagnostics = "nowhere"\n'))
+    before = list(sys.path)
+    missing.setup_da_diagnostics()                    # a missing clone is not an error: the installed package is used
+    assert sys.path == before

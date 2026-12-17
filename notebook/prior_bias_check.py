@@ -27,29 +27,14 @@ import tomllib
 
 import numpy as np
 import pandas as pd
-from scipy.stats import truncnorm
+
+import project_paths as PP
+
+PP.use_da_diagnostics()
+from da_diagnostics.prior import prior_offset_row, sample_prior  # noqa: E402,F401  (generic sampling / centring)
 
 SOIL_NAMES = ('SATCELL_VG', 'n_VG', 'thetar_VG', 'Ks')
 ARCHIE_KEYS = {'a_Archie': 'a', 'm_Archie': 'm', 'n_Archie': 'n'}
-
-
-def sample_prior(sampling, mean, sigma, lo=None, hi=None, n=200_000, rng=None, lognormal_center='median'):
-    """Draw the prior like pyCATHY.DA.perturbate: truncated normal when bounded, lognormal centred on
-    the median (default) or the mean, uniform. `sigma` is in natural-log units for the lognormal."""
-    rng = np.random.default_rng(0) if rng is None else rng
-    if sampling == 'lognormal':
-        mu = np.log(mean) - (0.5 * sigma ** 2 if lognormal_center == 'mean' else 0.0)
-        return rng.lognormal(mu, sigma, n)
-    if sampling == 'uniform':
-        h = np.sqrt(3.0) * sigma
-        return rng.uniform(mean - h, mean + h, n)
-    if sigma == 0:
-        return np.full(n, float(np.clip(mean, -np.inf if lo is None else lo, np.inf if hi is None else hi)))
-    a = -np.inf if lo is None else (lo - mean) / sigma
-    b = np.inf if hi is None else (hi - mean) / sigma
-    if a == -np.inf and b == np.inf:
-        return rng.normal(mean, sigma, n)
-    return truncnorm(a, b, loc=mean, scale=sigma).rvs(n, random_state=rng)
 
 
 def _as_list(v, ng):
@@ -106,20 +91,9 @@ def prior_table(case='NC', scenario='full_upd', biased=False, n=200_000, tol=0.2
 
 
 def _row(case, scenario, name, group, truth, nominal, sigma, x, transf, tol, sampling):
-    if transf == 'log':                                    # the filter works on ln(x): offset of the log-mean
-        lx = np.log(x)
-        bias_sigma = (lx.mean() - np.log(truth)) / lx.std()
-        scale = 'log'
-    else:
-        bias_sigma = (x.mean() - truth) / sigma
-        scale = 'physical'
-    geo = float(np.exp(np.log(x).mean())) if np.all(x > 0) else np.nan
-    return dict(case=case, scenario=scenario, param=name, group=group, truth=truth, nominal=nominal, sigma=sigma,
-                sampling=sampling, scale=scale, nominal_over_truth=nominal / truth if truth else np.nan,
-                mean_over_truth=x.mean() / truth if truth else np.nan,
-                median_over_truth=np.median(x) / truth if truth else np.nan,
-                geomean_over_truth=geo / truth if truth else np.nan,
-                bias_sigma=bias_sigma, flag=bool(abs(bias_sigma) > tol))
+    """One table row (da_diagnostics.prior.prior_offset_row) on the scale the filter works on: log for log-transformed parameters."""
+    return prior_offset_row(name, truth, nominal, sigma, x, scale='log' if transf == 'log' else 'physical', tol=tol,
+                            case=case, scenario=scenario, group=group, sampling=sampling)
 
 
 def main(argv=None):

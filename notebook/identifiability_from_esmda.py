@@ -26,8 +26,8 @@ import xarray as xr
 LOG10E = 0.4342944819
 
 
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', 'da_diagnostics'))   # standalone package, no install needed
+import project_paths as _PP  # noqa: E402
+_PP.use_da_diagnostics()   # standalone package github.com/BenjMy/da_diagnostics (clone from data_path.toml or installed)
 from da_diagnostics.identifiability import analyse, plot_identifiability   # noqa: E402
 
 

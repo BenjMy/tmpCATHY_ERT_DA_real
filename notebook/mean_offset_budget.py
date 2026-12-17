@@ -39,19 +39,8 @@ import pandas as pd
 from prior_bias_check import sample_prior
 
 
-# ------------------------------------------------------------------ 1. finite N
-def finite_n_offset(n):
-    """Offset of the mean of n independent draws from the truth, in prior sigmas: (expected |offset|, 95 % bound)."""
-    n = np.asarray(n, dtype=float)
-    return np.sqrt(2.0 / np.pi) / np.sqrt(n), 1.96 / np.sqrt(n)
-
-
-def finite_n_table(ns, n_effs=()):
-    rows = [dict(kind='N (independent members)', n=int(n), expected_abs_sigma=finite_n_offset(n)[0],
-                 bound95_sigma=finite_n_offset(n)[1]) for n in ns]
-    rows += [dict(kind='N_eff / founders (collapsed)', n=int(n), expected_abs_sigma=finite_n_offset(n)[0],
-                  bound95_sigma=finite_n_offset(n)[1]) for n in n_effs]
-    return pd.DataFrame(rows)
+# ------------------------------------------------------------------ 1. finite N (da_diagnostics.prior)
+from da_diagnostics.prior import finite_n_offset, finite_n_table  # noqa: E402,F401
 
 
 # ------------------------------------------------------------------ 2. nonlinearity (initial condition)

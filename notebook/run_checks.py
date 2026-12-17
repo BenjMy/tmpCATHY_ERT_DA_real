@@ -26,8 +26,8 @@ import sys
 
 import numpy as np
 
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', 'da_diagnostics'))   # standalone package, no install needed
+import project_paths as _PP  # noqa: E402
+_PP.use_da_diagnostics()   # standalone package github.com/BenjMy/da_diagnostics (clone from data_path.toml or installed)
 from da_diagnostics.checks import THRESH, SKIP_VARS, _row, check_dataset   # noqa: E402  (generic checks live in da_diagnostics)
 
 

@@ -11,6 +11,10 @@ import re
 import numpy as np
 import pandas as pd
 
+import project_paths as PP
+
+PP.use_da_diagnostics()
+
 HOUR = 3600.0
 STATE_COL = {'sw': 'sw_bef_update_', 'psi': 'psi_bef_update'}
 SOIL_COLUMN = {'SATCELL_VG': 'VGPSATCELL', 'n_VG': 'VGNCELL', 'thetar_VG': 'VGRMCCELL', 'Ks': 'PERMX'}
@@ -114,31 +118,11 @@ def truth_on_times(truth_field, truth_time, t_s, nodes=None, tol=1.0):
 
 
 # -----------------------------------------------------------------------------
-# scores (ens: [n_t, n_member, n_node], y: [n_t, n_node])
+# scores (ens: [n_t, n_member, n_node], y: [n_t, n_node]): da_diagnostics.scores
 # -----------------------------------------------------------------------------
-def crps_ensemble(ens, y):
-    """CRPS of an ensemble (member axis 1), NaN members ignored: mean|x-y| - 0.5 E|X-X'| (sorted form)."""
-    x = np.sort(np.asarray(ens, float), axis=1)             # NaN last
-    m = np.sum(~np.isnan(x), axis=1)                         # members per (t, node)
-    t1 = np.nansum(np.abs(x - y[:, None, :]), axis=1) / m
-    i = np.arange(1, x.shape[1] + 1)[None, :, None]
-    t2 = np.nansum((2 * i - m[:, None, :] - 1) * x, axis=1) / m ** 2
-    return t1 - t2
-
-
-def ensemble_scores(ens, y, lo=0.05, hi=0.95):
-    """Per time: rmse of the ensemble mean, bias, spread (mean member sd), spread/rmse, 90 % coverage, CRPS,
-    all averaged over nodes. Returns a DataFrame indexed by the time position."""
-    mean = np.nanmean(ens, axis=1)
-    err = mean - y
-    sd = np.nanstd(ens, axis=1, ddof=1)
-    q_lo, q_hi = np.nanquantile(ens, lo, axis=1), np.nanquantile(ens, hi, axis=1)
-    rmse = np.sqrt(np.nanmean(err ** 2, axis=1))
-    spread = np.sqrt(np.nanmean(sd ** 2, axis=1))
-    return pd.DataFrame(dict(rmse=rmse, bias=np.nanmean(err, axis=1), spread=spread,
-                             spread_skill=spread / np.where(rmse > 0, rmse, np.nan),
-                             coverage=np.nanmean((y >= q_lo) & (y <= q_hi), axis=1),
-                             crps=np.nanmean(crps_ensemble(ens, y), axis=1)))
+from da_diagnostics.scores import crps_ensemble, ensemble_scores, split_means  # noqa: E402,F401
+from da_diagnostics.scores import align_on_time as _align_on_time  # noqa: E402
+from da_diagnostics.scores import summarize_run as _summarize_run  # noqa: E402
 
 
 def nodes_in_box(points, lo, hi):
@@ -148,32 +132,13 @@ def nodes_in_box(points, lo, hi):
 
 
 def align_on_time(sc_ol, t_target, tol_h=0.01):
-    """Per-time scores of the open loop at the times of t_target (hours, nearest instant within tol_h, else NaN).
-
-    The open loop is a separate run with its own number of cycles (finished, crashed or still running), so it must be
-    matched by time, never by position."""
-    s = sc_ol.sort_index()
-    return s.reindex(pd.Index(np.asarray(t_target, float)), method='nearest', tolerance=tol_h)
+    """Open-loop scores at the DA times [h] (da_diagnostics.scores.align_on_time, tolerance in hours)."""
+    return _align_on_time(sc_ol, t_target, tol_h)
 
 
 def summarize_run(sc_da, sc_ol=None, t_from_h=None, t_h=None):
-    """One row of the summary table from per-time scores (mean over cycles >= t_from_h).
-
-    sc_da / sc_ol are indexed by time [h]. The open loop is matched to the DA cycles by time (align_on_time):
-    DA cycles without an open-loop output at the same instant are left out of rmse_ol (NaN-mean)."""
-    sel = np.ones(len(sc_da), bool) if t_from_h is None else np.asarray(t_h) >= t_from_h
-    row = {k: float(sc_da[k][sel].mean()) for k in ('rmse', 'bias', 'spread_skill', 'coverage', 'crps')}
-    row['rmse_final'] = float(sc_da['rmse'].iloc[-1])
-    if sc_ol is not None:
-        t_da = sc_da.index.values if t_h is None else np.asarray(t_h)
-        ol = align_on_time(sc_ol, t_da)['rmse'].to_numpy()[sel]
-        row['rmse_ol'] = float(np.nanmean(ol)) if np.isfinite(ol).any() else np.nan
-        row['skill_vs_ol'] = 1.0 - row['rmse'] / row['rmse_ol'] if row['rmse_ol'] > 0 else np.nan
-        ol_all = align_on_time(sc_ol, t_da)                  # calibration of the open loop itself (hypotheses H1)
-        for k in ('coverage', 'spread_skill', 'crps'):
-            v = ol_all[k].to_numpy()[sel]
-            row[f'{k}_ol'] = float(np.nanmean(v)) if np.isfinite(v).any() else np.nan
-    return row
+    """One row of the summary table (da_diagnostics.scores.summarize_run; times in hours since irrigation)."""
+    return _summarize_run(sc_da, sc_ol, t_from_h, t_h)
 
 
 # -----------------------------------------------------------------------------
@@ -274,14 +239,3 @@ def val_boundary(meta_file, ert_t_h):
     except (OSError, KeyError, ValueError, TypeError):
         return None
     return 0.5 * (ert_t_h[n - 1] + ert_t_h[n]) if 0 < n < len(ert_t_h) else None
-
-
-def split_means(sc, t_vb, cols=('rmse', 'coverage', 'crps', 'spread_skill')):
-    """Mean of the per-time scores (DataFrame indexed by t [h]) before / after the boundary: {col_train, col_val}."""
-    t = np.asarray(sc.index, float)
-    out = {}
-    for k in cols:
-        out[f'{k}_train'] = float(sc[k][t < t_vb].mean()) if (t < t_vb).any() else np.nan
-        out[f'{k}_val'] = float(sc[k][t >= t_vb].mean()) if (t >= t_vb).any() else np.nan
-    return out
-

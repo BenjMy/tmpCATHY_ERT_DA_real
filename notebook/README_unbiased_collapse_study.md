@@ -195,7 +195,7 @@ python run_all_hypotheses.py --only 1 2 5 --dry-run  # several in turn
 - The H5 variant `resample05` (PF resample threshold) is skipped unless `--include-unverified` (see todo.md 5.2).
 - Failed runs are listed in the report, never dropped silently.
 - H4 only compares what `da_ert_synthetic.py` exposes: per layer group and one scalar. Material, uniform and water-table height are not exposed (a water-table initial condition needs new code), so they are not written.
-- Not written yet: H6 (data information) and later. Add a class in `hyp_specs.py`, register it in `HYPS`, copy the three one-line scripts.
+- Not written yet: H6 (data information) and later. Add a class in `hyp_specs.py` (a subclass of a `da_diagnostics.hypotheses` template when one fits: `Pairwise`, `VsBaseline`, `Ladder`), register it in `HYPS`, copy the three one-line scripts.
 - Coverage targets depend on N (`cov_target` column, dashed lines in the figures): a perfect ensemble of N members covers 0.9 (N-1)/(N+1) with its 5-95 % band, not 0.9. Checked by scoring ensembles of known spread built around the real truth in `data/3d/synthetic/NC/truth_NC.pkl` (coverage within 0.02 of theory for N = 16, 32, 64; narrow, wide and biased ensembles are flagged).
 - Tests: `pytest tests/test_hyp_framework.py` (no CATHY needed; scored studies are faked).
 

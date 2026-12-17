@@ -47,38 +47,23 @@ def _load(paths):
 
 
 def accept(base_paths, light_paths, cols=None, k=1.0, tol=0.0):
-    """Returns (ok, table DataFrame: key, column, base_mean, base_std, light_mean, diff, limit, ok)."""
-    import numpy as np
-    import pandas as pd
+    """Returns (ok, table DataFrame: key, column, base_mean, base_std, light_mean, diff, limit, ok)
+    (rule: da_diagnostics.compare.accept_within_spread)."""
+    import project_paths as PP
+    PP.use_da_diagnostics()
+    from da_diagnostics.compare import accept_within_spread
     if len(base_paths) < 2:
         raise ValueError("need >= 2 baseline seeds to know the seed-to-seed spread (todo 7.4: 3 seeds)")
     base, light = _load(base_paths), _load(light_paths)
     cols = [c for c in (cols or DEFAULT_COLS) if c in base.columns and c in light.columns]
     if not cols:
         raise ValueError("none of the score columns is in both summary.csv files")
-    keys = [c for c in KEYS if c in base.columns and c in light.columns]
-    rows = []
-    for key, gb in base.groupby(keys, dropna=False):
-        key = key if isinstance(key, tuple) else (key,)
-        gl = light
-        for kname, kval in zip(keys, key):
-            gl = gl[gl[kname] == kval]
-        if not len(gl):
-            continue
-        for c in cols:
-            b = gb[c].astype(float).dropna()
-            lv = gl[c].astype(float).dropna()
-            if len(b) < 2 or not len(lv):
-                continue
-            sd = float(b.std(ddof=1))
-            diff = float(lv.mean() - b.mean())
-            lim = max(k * sd, tol)
-            rows.append(dict(zip(keys, key), column=c, base_mean=float(b.mean()), base_std=sd,
-                             light_mean=float(lv.mean()), diff=diff, limit=lim, ok=bool(abs(diff) <= lim)))
-    tab = pd.DataFrame(rows)
-    if tab.empty:
-        raise ValueError("no (scenario, da, nens) row of the lighter run matches the baseline")
-    return bool(tab['ok'].all()), tab
+    try:
+        return accept_within_spread(base, light, cols, keys=KEYS, k=k, tol=tol)
+    except ValueError as e:
+        if 'matches' in str(e):
+            raise ValueError("no (scenario, da, nens) row of the lighter run matches the baseline") from e
+        raise
 
 
 def main(argv=None):

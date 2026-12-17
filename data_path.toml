@@ -37,5 +37,6 @@ run_registry    = "registry/runs_registry.csv"   # one row per run: what has bee
 [code]
 notebook        = "notebook"                 # folder of the .py files
 pycathy 	= "../pycathy_wrapper"                       # clone of pycathy_wrapper (folder containing pyCATHY/); "" = installed package
+da_diagnostics  = "../da_diagnostics"         # clone of github.com/BenjMy/da_diagnostics (folder containing da_diagnostics/); missing or "" = installed package
 cathy           = ""                         # CATHY (Fortran) source folder, only used to record its git commit/branch in manifest.json; "" = look in $CATHY_SRC / next to pyCATHY
 

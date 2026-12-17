@@ -41,6 +41,19 @@ python -c "import pyCATHY, pyCATHY.cathy_tools; print(pyCATHY.__file__)"
 - Check you have the patched code: `grep -rl compact_states "$(python -c 'import pyCATHY,os;print(os.path.dirname(pyCATHY.__file__))')"` must print files. An unpatched pyCATHY cannot read the `_states/` store and the scoring fails with `no states / df_DA`.
 - Local editable clone instead (not run here; the git-URL install above is the tested one): `git clone -b feature/eta-assimilation-improvements https://github.com/BenjMy/pycathy_wrapper` then `pip install --no-deps -e pycathy_wrapper`, or point `[code].pycathy` in `data_path.toml` to the folder that contains `pyCATHY/`.
 
+## 2b. The DA diagnostics package
+
+```bash
+pip install --no-deps "git+https://github.com/BenjMy/da_diagnostics"      # numpy, pandas, xarray, scipy, matplotlib come from conda
+python -c "import da_diagnostics; print(da_diagnostics.__file__)"
+```
+
+- The repository is private: pip and git use your GitHub credentials (token or SSH: `git+ssh://git@github.com/BenjMy/da_diagnostics`).
+- Used by the hypothesis scripts (`run_hyp<N>.py`), `run_checks.py`, `pf_inbreeding.py`, `prior_bias_check.py`, the scores of `plots_synthetic.py`, ...
+- Or a clone next to this repository (`git clone https://github.com/BenjMy/da_diagnostics ../da_diagnostics`): `[code].da_diagnostics`
+  in `data_path.toml` (default `../da_diagnostics`) puts it first on the path; a missing clone falls back to the installed package.
+- The scripts stop with `ImportError: da_diagnostics is not importable` and these two options when neither is there.
+
 ## 3. The twin repo
 
 ```bash

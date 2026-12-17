@@ -25,6 +25,7 @@
 # Limits: if two pre-update states are bit-identical the parent is ambiguous (counted in `ties`; the lowest
 # index is taken, `n_unique_*` do not depend on it). With `pf_jitter_std_state > 0` or `use_enkf_update=True`
 # the copy is no longer exact: the nearest column is used and `match_err` shows how far it is.
+# The genealogy itself is generic: da_diagnostics.pf (this script reads pyCATHY's StateStore chunks).
 # =============================================================================
 import argparse
 import glob
@@ -34,6 +35,12 @@ import sys
 
 import numpy as np
 import pandas as pd
+
+import project_paths as PP
+
+PP.use_da_diagnostics()
+from da_diagnostics import pf as _pf  # noqa: E402
+from da_diagnostics.pf import n_unique_columns, parents_from_states as parents  # noqa: E402,F401
 
 
 def load_cycles(states_dir):
@@ -50,70 +57,13 @@ def load_cycles(states_dir):
     return out
 
 
-def n_unique_columns(a, tol=0.0):
-    """Number of distinct columns of a [n_nodes, N] (exact when tol = 0)."""
-    if tol == 0:
-        return np.unique(np.ascontiguousarray(a.T), axis=0).shape[0]
-    keep = []
-    for j in range(a.shape[1]):
-        if not any(np.max(np.abs(a[:, j] - a[:, k])) <= tol for k in keep):
-            keep.append(j)
-    return len(keep)
-
-
-def parents(psi, analysis):
-    """parent[j] = column of `psi` closest to analysis[:, j]; also (max distance, number of ambiguous ties)."""
-    n = psi.shape[1]
-    d = np.empty((n, n))
-    for j in range(n):
-        d[j] = np.max(np.abs(psi - analysis[:, [j]]), axis=0)          # Chebyshev distance to every candidate parent
-    par = d.argmin(axis=1)
-    best = d[np.arange(n), par]
-    ties = int(np.sum((d <= best[:, None] + 1e-12).sum(axis=1) > 1))
-    return par, float(best.max()), ties
-
-
 def genealogy(cycles, frac=0.25):
-    """DataFrame, one row per cycle that has an analysis, and the verdict."""
-    n = cycles[0][1].shape[1]
-    founder = np.arange(n)                                             # founder of each forecast member
-    rows = []
-    for c, psi, ana, rej, is_an in cycles:
-        if not is_an:
-            continue
-        par, err, ties = parents(psi, ana)
-        resampled = bool(np.any(par != np.arange(n)))
-        founder = founder[par]                                         # founder of each ANALYSED member
-        cnt = np.bincount(founder, minlength=n) / n
-        rows.append(dict(
-            cycle=c, resampled=resampled, n_unique_before=n_unique_columns(psi), n_unique_after=n_unique_columns(ana),
-            n_parents=len(np.unique(par)), max_offspring=int(np.bincount(par, minlength=n).max()),
-            n_founders=int(np.count_nonzero(cnt)), founders_ess=float(1.0 / np.sum(cnt ** 2)),
-            spread_before=float(np.nanmean(np.std(psi, axis=1))), spread_after=float(np.nanmean(np.std(ana, axis=1))),
-            match_err=err, ties=ties))
-        # member j of the next cycle is the forward run of analysed member j: `founder` carries over unchanged
-    df = pd.DataFrame(rows)
-    final = int(df.n_founders.iloc[-1]) if len(df) else n
-    verdict = dict(nens=n, n_analysis_cycles=len(df), resampled_cycles=int(df.resampled.sum()) if len(df) else 0,
-                   final_founders=final, final_founders_ess=float(df.founders_ess.iloc[-1]) if len(df) else float(n),
-                   inbreeding=bool(final <= frac * n))
-    return df, verdict
+    """DataFrame, one row per cycle that has an analysis, and the verdict (da_diagnostics.pf.genealogy)."""
+    return _pf.genealogy(cycles, frac)
 
 
 def plot(df, n, path):
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-    fig, ax = plt.subplots(1, 2, figsize=(10, 3.6))
-    ax[0].plot(df.cycle, df.n_founders, 'o-', label='distinct founders')
-    ax[0].plot(df.cycle, df.founders_ess, 's--', label='founders ESS')
-    ax[0].plot(df.cycle, df.n_unique_after, '^:', label='distinct analysed states')
-    ax[0].axhline(n, color='gray', lw=.5)
-    ax[0].set(xlabel='cycle', ylabel='members', title='genealogy', ylim=(0, n * 1.05)); ax[0].legend(fontsize=8)
-    ax[1].plot(df.cycle, df.spread_before, 'o-', label='before analysis')
-    ax[1].plot(df.cycle, df.spread_after, 's-', label='after analysis')
-    ax[1].set(xlabel='cycle', ylabel='mean std of psi [m]', title='spread'); ax[1].legend(fontsize=8)
-    fig.tight_layout(); fig.savefig(path, dpi=130); plt.close(fig)
+    return _pf.plot_genealogy(df, n, path)
 
 
 def main(argv=None):

@@ -18,6 +18,7 @@ Legend: `[x]` done · `[ ]` to do · *italic* = note / answer
 7. [Lighter DA runs (protocol)](#7-lighter-da-runs-protocol)
 8. [Reorganise the files](#8-reorganise-the-files)
 9. [Branches (pycathy_wrapper)](#9-branches-pycathy_wrapper)
+10. [Generic DA library (da_diagnostics)](#10-generic-da-library-da_diagnostics)
 
 ---
 
@@ -333,3 +334,23 @@ of weak-signal quadrupoles (see nc_model.unreliable_quadrupoles: homogeneous tes
 - [x] Can I close `origin/feat/material-vgp-control` and `origin/mesh-vtk-properties`?
   - Yes, both. Each is an ancestor of `origin/main` (0 commits ahead; `git merge-base --is-ancestor` = YES; `mesh-vtk-properties` was merged by PR #33). Nothing is lost by deleting them:
     `git push origin --delete feat/material-vgp-control mesh-vtk-properties` (and `git fetch --prune` elsewhere).
+
+## 10. Generic DA library (da_diagnostics)
+
+*2026-12-17: `da_diagnostics/` moved to its own private repository https://github.com/BenjMy/da_diagnostics (history kept with
+`git subtree split`) and extended so that other studies (other geophysical observations) can use it. This repository now imports
+it (installed package, or the clone given by `[code].da_diagnostics` in `data_path.toml`, default `../da_diagnostics`).*
+
+- [x] Own repository, history kept; folder removed from this repository
+- [x] `scores` (CRPS, coverage, spread/skill, summary vs open loop by time, train / held-out means): `plots_synthetic_helpers.py` imports them
+- [x] Sequential-filter data layout (`contract.from_cycles`: forecast, analysis, weights, parents) and `checks.check_cycles` (members alive, spread kept, inbreeding)
+- [x] `pf` (N_eff, genealogy from the states or from stored parents): `pf_inbreeding.py` keeps only the StateStore reader and the CLI
+- [x] `prior` (sampling, offset in prior sigmas, finite-N floor): used by `prior_bias_check.py`, `mean_offset_budget.py`
+- [x] `compare.accept_within_spread`: used by `lighter_protocol.py accept`
+- [x] Hypothesis framework (`da_diagnostics.hypotheses`): `Study` adapter + templates `Pairwise`, `VsBaseline`, `Ladder`, `CentredPriorCalibratedOpenLoop`. Here: `hyp_common.TwinStudy` (CATHY adapter) and `hyp_specs.py` (H1, H2, H3, H5 on templates, H4 own). *Checked: `run_all_hypotheses.py --dry-run` prints exactly the same plan as before; `tests/test_hyp_framework.py` 32 passed*
+- [x] Toy sequential twin (EnKF / PF / open loop) + `ToyStudy` + `examples/04_own_study.py`: the whole framework runs with no simulator; CI on the library repo
+- [ ] **On the workstation:** install the package (`pip install --no-deps git+https://github.com/BenjMy/da_diagnostics`, or clone it next to this repo), then `python run_hyp2.py --dry-run` and `python -m pytest tests -q`. Nothing here was run with CATHY / pyGIMLi
+- [ ] pyCATHY: write `parent` indices and weights per cycle in the StateStore (5.2 last item) so `da_diagnostics.pf` gets the exact genealogy, and export a run to `contract.from_cycles` (then `check_cycles` works on EnKF / PF runs: README "Per-run checks", last row)
+- [ ] Move `ert_localisation.py` (consistent localised EnKF, local PF) to pycathy_wrapper (`feature/eta-assimilation-improvements`, next to `pyCATHY/DA/localisation.py` / `analysis.py`; the `docs/localisation-example` branch is not in eta yet); keep the ERT centroid code here
+- [ ] ES-MDA in the hypothesis framework (`hyp_specs.py` only knows EnKF / PF): a template reading `_params.nc` through `checks.check_dataset`
+

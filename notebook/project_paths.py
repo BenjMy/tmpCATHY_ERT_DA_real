@@ -31,7 +31,7 @@ DEFAULTS = {
         'figures_synth': '', 'cache': 'notebook/cache', 'logs': 'notebook/logs',
         'run_registry': 'registry/runs_registry.csv',
     },
-    'code': {'notebook': 'notebook', 'pycathy': '', 'cathy': ''},
+    'code': {'notebook': 'notebook', 'pycathy': '', 'cathy': '', 'da_diagnostics': ''},
 }
 
 
@@ -92,6 +92,8 @@ class ProjectPaths:
         self.pycathy = res(py) if py else ''
         ca = val('code', 'cathy')
         self.cathy = res(ca) if ca else ''
+        dd = val('code', 'da_diagnostics')
+        self.da_diagnostics = res(dd) if dd else ''
 
     # --- legacy string forms: `ROOT + 'data/...'` and `path2prj + name` need a trailing slash -------------
     @property
@@ -119,6 +121,13 @@ class ProjectPaths:
             assert os.path.isdir(os.path.join(self.pycathy, 'pyCATHY')), f"code.pycathy: no pyCATHY/ in {self.pycathy}"
             sys.path.insert(0, self.pycathy)
 
+    def setup_da_diagnostics(self):
+        """Make `import da_diagnostics` work: a clone given by code.da_diagnostics (folder containing da_diagnostics/) goes in
+        front of sys.path; else the installed package is used. A missing clone is not an error when the package is installed."""
+        d = self.da_diagnostics
+        if d and os.path.isdir(os.path.join(d, 'da_diagnostics')) and d not in sys.path:
+            sys.path.insert(0, d)
+
     def as_dict(self):
         return {k: v for k, v in vars(self).items() if not k.startswith('_')}
 
@@ -132,6 +141,18 @@ class ProjectPaths:
 
 
 _CACHE = {}
+
+
+def use_da_diagnostics():
+    """Import check of the standalone package (https://github.com/BenjMy/da_diagnostics): clone path from data_path.toml
+    [code].da_diagnostics, else the installed package. Raises ImportError with the fix when neither is there."""
+    get().setup_da_diagnostics()
+    try:
+        import da_diagnostics  # noqa: F401
+    except ImportError as e:
+        raise ImportError("da_diagnostics is not importable: pip install git+https://github.com/BenjMy/da_diagnostics, or clone it "
+                          "and set [code].da_diagnostics in data_path.toml (folder that contains da_diagnostics/)") from e
+    return da_diagnostics
 
 
 def get(toml_file=None, reload=False):
