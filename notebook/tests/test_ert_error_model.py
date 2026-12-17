@@ -210,3 +210,22 @@ def test_real_nc_row_errors(tmp_path):
     assert e.shape == (n,) and np.isfinite(e).all() and (e > 0).all()
     # RMS over the rows ~ the per-survey value (the .tldat holds a subset of the kept pairs)
     assert np.sqrt(np.mean(e ** 2)) == pytest.approx(em.error_pct(1), rel=0.2)
+
+
+def test_halfspace_k_wenner_and_buried():
+    E = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0]], float)
+    assert M.halfspace_k(E, [1], [4], [2], [3])[0] == pytest.approx(2 * np.pi)          # Wenner a = 1 m
+    Eb = E.copy(); Eb[:, 2] = -50.0                                                     # deep: full space, k = 4 pi a
+    assert M.halfspace_k(Eb, [1], [4], [2], [3])[0] == pytest.approx(4 * np.pi, rel=1e-3)
+
+
+@pytest.mark.skipif(not os.path.isfile(os.path.join(RAW_NC, 'st5t01.csv')), reason='NC raw data not present')
+def test_real_nc_k_from_layout():
+    """The instrument k assumes a line array; the half-space k of the real 3D layout matches the sign of the
+    measured R (97 % vs 66 %) and gives few negative rhoa."""
+    raw_i = M.read_raw_survey(M.raw_csv(RAW_NC, 1))
+    raw_h = M.read_raw_survey(M.raw_csv(RAW_NC, 1), M.electrodes_for(RAW_NC, 1))
+    ok = raw_h['R'].abs() > 1e-4
+    sign = lambda r: np.mean(np.sign(r.loc[ok, 'R']) == np.sign(r.loc[ok, 'k']))
+    assert sign(raw_h) > 0.95 and sign(raw_i) < 0.8
+    assert (raw_h.loc[ok, 'rho'] < 0).mean() < 0.05

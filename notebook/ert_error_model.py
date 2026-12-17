@@ -46,9 +46,31 @@ def quad_key(a, b, m, n):
     return min(d1, d2) + max(d1, d2)
 
 
-def read_raw_survey(csv_file):
+def halfspace_k(elecs, A, B, M, N):
+    """Geometric factor [m] of a homogeneous half-space (surface z = 0) for electrodes at any depth:
+    k = 4 pi / (G_AM - G_AN - G_BM + G_BN), G_ij = 1/r_ij + 1/r_ij' (image of j above the surface).
+    ``elecs`` (n, 3) positions, A..N 1-based electrode numbers. Same as pygimli
+    ``ert.createGeometricFactors(numerical=False)`` (checked on the NC data, rel. diff ~1e-15)."""
+    E = np.asarray(elecs, dtype=float)
+
+    def G(i, j):
+        pi, pj = E[np.asarray(i) - 1], E[np.asarray(j) - 1].copy()
+        r = np.linalg.norm(pi - pj, axis=1)
+        pj[:, 2] *= -1
+        return 1.0 / r + 1.0 / np.linalg.norm(pi - pj, axis=1)
+
+    with np.errstate(divide='ignore', invalid='ignore'):
+        return 4 * np.pi / (G(A, M) - G(A, N) - G(B, M) + G(B, N))
+
+
+def read_raw_survey(csv_file, elecs=None):
     """Raw Syscal csv export -> DataFrame A, B, M, N (int), R [ohm] (= V/I, NaN at zero current), I [mA],
-    V [mV], dev [%] (stacking deviation), k [m] (geometric factor), rho [ohm.m]."""
+    V [mV], dev [%] (stacking deviation), k [m] (geometric factor), rho [ohm.m].
+
+    The instrument's 'Coef. k' / 'Rho' assume its own (line) electrode layout and are WRONG for the 3D
+    borehole + surface array (sign agreement with the measured R ~66 %): with ``elecs`` (n, 3 positions in
+    the electrode numbering) k is the half-space factor of the real layout (``halfspace_k``) and rho = R k;
+    without it the instrument values are kept (k_source = 'instrument')."""
     df = pd.read_csv(csv_file, encoding='latin1')
     missing = [c for c in ELEC_COLS + ('VMN (mV)', 'IAB (mA)') if c not in df.columns]
     if missing:
@@ -61,6 +83,11 @@ def read_raw_survey(csv_file):
     out['dev'] = pd.to_numeric(df.get('Dev. Rho (%)'), errors='coerce')
     out['k'] = pd.to_numeric(df.get('Coef. k (m)'), errors='coerce')
     out['rho'] = pd.to_numeric(df.get('Rho (Ohm.m)'), errors='coerce')
+    out.attrs['k_source'] = 'instrument'
+    if elecs is not None:
+        out['k'] = halfspace_k(elecs, out.A, out.B, out.M, out.N)
+        out['rho'] = out['R'] * out['k']
+        out.attrs['k_source'] = 'halfspace'
     return out
 
 
@@ -278,13 +305,28 @@ def raw_csv(raw_dir, survey, prefix='st5t'):
     return os.path.join(raw_dir, f"{prefix}{int(survey):02d}.csv")
 
 
+def electrodes_for(raw_dir, survey, prefix='st5t'):
+    """Electrode positions of a survey from its processed file (<raw_dir>/procdata/<prefix>XX.tldat or .dat),
+    None if there is none."""
+    from ert_data import read_electrodes
+    for ext in ('.tldat', '.dat'):
+        f = os.path.join(raw_dir, 'procdata', f"{prefix}{int(survey):02d}{ext}")
+        if os.path.isfile(f):
+            return read_electrodes(f)
+    return None
+
+
 def build_error_model(raw_dir, surveys, cfg: FilterConfig | None = None, model_pct=5.0,
-                      time_corr=True, prefix='st5t'):
+                      time_corr=True, prefix='st5t', elecs='auto'):
     """Run the whole pipeline on the raw csv files of ``surveys`` (ints). Returns an ``ErrorModel``;
     ``report`` columns: n_pairs, n_rec, a_ohm, b_pct, recip_med_pct, recip_p90_pct, n_kept, inflation,
     err_meas_pct (reciprocal part only), err_pct (what the DA uses), plus one n_<reason> column per test."""
     cfg = cfg or FilterConfig()
-    pairs = {s: pair_reciprocals(read_raw_survey(raw_csv(raw_dir, s, prefix))) for s in surveys}
+    # ``elecs``: 'auto' = positions from procdata/ (half-space k of the real layout), an (n, 3) array, or None
+    # (instrument k: wrong for the 3D array, see read_raw_survey)
+    def _el(s):
+        return electrodes_for(raw_dir, s, prefix) if isinstance(elecs, str) and elecs == 'auto' else elecs
+    pairs = {s: pair_reciprocals(read_raw_survey(raw_csv(raw_dir, s, prefix), _el(s))) for s in surveys}
     bad_el = bad_electrodes(pairs, cfg.bad_electrode_factor, cfg.bad_electrodes) \
         if cfg.bad_electrode_factor else sorted(cfg.bad_electrodes)
     flags = {s: flag_pairs(p, cfg, bad_el) for s, p in pairs.items()}
