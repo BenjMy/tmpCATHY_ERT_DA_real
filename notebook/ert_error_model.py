@@ -15,9 +15,12 @@ Pipeline (``build_error_model``):
                            quadrupole persists in time (lag-1 ~ 0.7 on NC), so ES-MDA, which stacks every survey in
                            one data vector, overweights the data with a diagonal R. ``time_inflation`` turns the
                            correlation into a variance factor per survey (row sum of the correlation matrix).
-  6. ``survey_error_pct``  one equivalent relative error per survey [%] (RMS over the kept pairs of
-                           sqrt(sigma_meas^2 + sigma_model^2) / |R|, times sqrt(inflation)), because the pyCATHY
-                           reader takes ONE percentage per survey file (read_observations(data_err=...)).
+  6. ``ErrorModel.row_error_pct``  relative error [%] per row of a (filtered) .tldat file:
+                           sqrt(sigma_meas^2 + sigma_model^2) / |R| x sqrt(inflation). pyCATHY make_data_cov takes one
+                           value per datum (data_err_unit 'percent'); read_observations must then get obs_cov_type=None
+                           (its 'data_err' helper tiles data_err n times: n^2 values for a per-row array).
+                           ``survey_error_pct``: one equivalent % per survey (RMS over the kept pairs), for the report
+                           and the per-survey mode.
 
 Quadrupoles in the processed .tldat files are matched to the pairs with ``quad_key`` (orientation free), so the
 kept keys of a survey can be passed to ``ert_data.filter_tldat(keep_keys=...)``.
@@ -237,9 +240,38 @@ class ErrorModel:
     time_corr: pd.DataFrame
     bad_electrodes: list
     pairs: dict = field(repr=False, default_factory=dict)
+    model_pct: float = 0.0
 
     def error_pct(self, survey):
         return float(self.report.loc[survey, 'err_pct'])
+
+    def row_error_pct(self, survey, tldat_file):
+        """Relative error [%] of every data row of ``tldat_file`` (a pygimli .tldat/.dat, rows in file order,
+        as pyCATHY reads them): sqrt((a + b|R|)^2 / R^2 + model^2) x sqrt(inflation) of survey ``survey``,
+        with R the normal/reciprocal mean of the row's pair. A row without a pair (not filtered with
+        ``keep_keys``) gets the survey's equivalent error. Pass the result as ``data_err`` with
+        ``data_err_unit = 'percent'`` (pyCATHY make_data_cov: one value per datum)."""
+        r = self.report.loc[survey]
+        keys = tldat_keys(tldat_file)
+        R = self.pairs[survey]['Ravg'].abs().reindex(keys).to_numpy(dtype=float)
+        out = np.full(len(keys), self.error_pct(survey))
+        ok = np.isfinite(R) & (R > 0)
+        out[ok] = sigma_rel(R[ok], r['a_ohm'], r['b_pct'] / 100.0, self.model_pct) \
+            * np.sqrt(r['inflation']) * 100.0
+        return out
+
+
+def tldat_keys(tldat_file):
+    """``quad_key`` of every data row of a pygimli .tldat/.dat file, in file order."""
+    with open(tldat_file) as f:
+        lines = f.read().split('\n')
+    nel = int(lines[0].split()[0])
+    i0 = 2 + nel
+    ndat = int(lines[i0].split()[0])
+    cols = lines[i0 + 1].lstrip('#').split()
+    ia, ib, im, i_n = (cols.index(c) for c in ('a', 'b', 'm', 'n'))
+    rows = [l.split() for l in lines[i0 + 2:i0 + 2 + ndat] if l.strip()]
+    return [quad_key(*(float(r[i]) for i in (ia, ib, im, i_n))) for r in rows]
 
 
 def raw_csv(raw_dir, survey, prefix='st5t'):
@@ -280,7 +312,7 @@ def build_error_model(raw_dir, surveys, cfg: FilterConfig | None = None, model_p
                 row[f'n_{r}'] = int(n)
         rows.append(row)
     rep = pd.DataFrame(rows).set_index('survey').fillna(0)
-    return ErrorModel(list(surveys), rep, keep, C, bad_el, pairs)
+    return ErrorModel(list(surveys), rep, keep, C, bad_el, pairs, model_pct=model_pct)
 
 
 def plot_report(em: ErrorModel, png):

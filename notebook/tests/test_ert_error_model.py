@@ -176,3 +176,37 @@ def test_real_data_scenario_layout():
     upd = sc['listUpdateParm']
     assert upd[0] == 'St. var.' and 'Ks0' in upd and 'n_Archie' in upd and not any(u.startswith('thetar') for u in upd)
     assert len(upd) == 1 + 15 + 15 + 3 + 2      # VGP keys per layer: nb6 VGP_CONTROL='material' renames them
+
+
+def test_row_error_pct_aligned_with_filtered_tldat(tmp_path):
+    rng = np.random.default_rng(4)
+    for s in (1, 2, 3):
+        write_survey(tmp_path / f'st5t{s:02d}.csv', rng)
+    em = M.build_error_model(str(tmp_path), [1, 2, 3], cfg=M.FilterConfig(k_max_m=None, recip_max=0.5),
+                             model_pct=5.0)
+    keys = sorted(em.keep_keys[2])[:5]
+    src, dst = tmp_path / 'a.tldat', tmp_path / 'b.tldat'
+    quads = [(m, n, a, b) for (a, b, m, n) in keys] + [(1, 2, 30, 31)]     # reciprocal orientation + unknown row
+    _tldat(src, quads)
+    e = em.row_error_pct(2, str(src))
+    assert e.shape == (6,)
+    p = em.pairs[2]
+    r = em.report.loc[2]
+    R = abs(p.loc[[keys[0]], 'Ravg'].iloc[0])
+    expect = M.sigma_rel(R, r['a_ohm'], r['b_pct'] / 100, 5.0) * np.sqrt(r['inflation']) * 100
+    assert e[0] == pytest.approx(expect)
+    assert (e[:5] >= 5.0 * np.sqrt(r['inflation']) - 1e-9).all()
+    assert e[5] == pytest.approx(em.error_pct(2))                         # no pair: survey value
+    n, _ = D.filter_tldat(src, dst, keep_keys=em.keep_keys[2])
+    assert em.row_error_pct(2, str(dst)).shape == (n,) == (5,)
+
+
+@pytest.mark.skipif(not os.path.isfile(os.path.join(RAW_NC, 'st5t01.csv')), reason='NC raw data not present')
+def test_real_nc_row_errors(tmp_path):
+    em = M.build_error_model(RAW_NC, [1, 2], model_pct=5.0)
+    dst = tmp_path / 'f.tldat'
+    n, _ = D.filter_tldat(os.path.join(RAW_NC, 'procdata', 'st5t01.tldat'), dst, keep_keys=em.keep_keys[1])
+    e = em.row_error_pct(1, str(dst))
+    assert e.shape == (n,) and np.isfinite(e).all() and (e > 0).all()
+    # RMS over the rows ~ the per-survey value (the .tldat holds a subset of the kept pairs)
+    assert np.sqrt(np.mean(e ** 2)) == pytest.approx(em.error_pct(1), rel=0.2)

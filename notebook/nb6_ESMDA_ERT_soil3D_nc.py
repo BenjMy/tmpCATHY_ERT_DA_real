@@ -137,6 +137,9 @@ ERT_COV_TYPE = 'data_err'   # or 'reciprocal'
 #               Replaces ERT_DATA_ERR survey by survey.
 # 'flat'      : ERT_DATA_ERR for every survey, no raw-data filter (behaviour before 2026-12-17).
 ERT_ERR_MODEL = os.environ.get('REAL_ERR_MODEL', 'reciprocal')        # 'reciprocal' | 'flat'
+# 'reciprocal' only: True = one error PER QUADRUPOLE (sigma of its own |R|, model term and survey inflation),
+# given to pyCATHY as a data_err array (make_data_cov: one value per datum); False = one % per survey.
+ERT_ERR_PER_ROW = os.environ.get('REAL_ERR_PER_ROW', '1') == '1'
 # model + forward error [%] added in quadrature to the reciprocal fit (CATHY structure, Archie, mesh, electrode
 # positions). The reciprocal error is a FLOOR: consecutive surveys 2 h apart differ by 1.65 % vs 0.38 % reciprocal.
 # Set from the prior-ensemble innovations (normalised innovation RMS 1-3 per survey) on the first dry check.
@@ -636,11 +639,18 @@ if _fwd_problems:
                   "quadrupoles:\n  " + "\n  ".join(_fwd_problems), RuntimeWarning)
 
 def _err_of(fname):
-    """Relative data error [%] of one survey file: the reciprocal model, or the flat ERT_DATA_ERR
-    (open loop: OBS_ERR = 1e99 whatever the model)."""
+    """Relative data error [%] of one survey file: the reciprocal model (one value per row of the filtered
+    file with ERT_ERR_PER_ROW, else one per survey), or the flat ERT_DATA_ERR (open loop: OBS_ERR = 1e99)."""
     if not WITH_DA or not ERT_ERR_PCT:
         return OBS_ERR
+    if ERT_ERR_PER_ROW:
+        return _EM.row_error_pct(_survey_of(fname), fname)
     return ERT_ERR_PCT[_survey_of(fname)]
+
+
+# A per-row data_err must NOT go through read_observations' own covariance helper (obs_cov_type 'data_err'
+# tiles data_err n times: n^2 values); make_data_cov below builds R from data_err, so the helper is skipped.
+_OBS_COV_TYPE = None if (ERT_ERR_MODEL == 'reciprocal' and ERT_ERR_PER_ROW and WITH_DA) else ERT_COV_TYPE
 
 
 dict_obs = {}
@@ -649,12 +659,12 @@ for fname, tt in zip(ert_files, obs_stamps):
         dict_obs,
         fname,
         data_type='ERT',
-        data_err=_err_of(fname),
+        data_err=_err_of(fname),             # % of |rhoa|: scalar, or one value per row (ERT_ERR_PER_ROW)
         show=False,
         tA=tt,                                # START of the window (exact float, compared with ==)
-        obs_cov_type=ERT_COV_TYPE,
+        obs_cov_type=_OBS_COV_TYPE,
         elecs=elecs,                          # RAW pygimli frame (see note in section 3)
-        meta=dict(metadata_ERT, dataErr=_err_of(fname)),
+        meta=dict(metadata_ERT, dataErr=float(np.sqrt(np.mean(np.square(_err_of(fname)))))),
         datetime=None,
     )
 
