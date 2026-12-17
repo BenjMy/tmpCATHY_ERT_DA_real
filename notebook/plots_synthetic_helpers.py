@@ -187,18 +187,27 @@ def nearest_index(t_array, t):
 
 
 def parameter_evolution(name, dpp, params_ds=None):
-    """[n_step + 1, n_member] ensemble of one parameter: from dict_parm_pert (prior, then each analysed ensemble);
-    when it has no entry, from params_ds (ES-MDA, one variable per parameter, dims (iteration, member) or
-    (member, iteration)). Raises KeyError when neither holds the parameter."""
-    if isinstance(dpp, dict) and isinstance(dpp.get(name), dict) and 'ini_perturbation' in dpp[name]:
-        return parm_evolution(dpp[name])
+    """[n_step + 1, n_member] ensemble of one parameter.
+
+    ES-MDA: from params_ds (<project>_params.nc, every iterate, one variable per parameter, dims (iteration, member) or
+    (member, iteration)) whenever it holds the parameter; members flagged invalid (variable 'valid') are set to NaN.
+    params_ds wins over dict_parm_pert because the ES-MDA dict_parm_pert holds only the prior and ONE update, which is
+    not the final posterior. Sequential filters: from dict_parm_pert (prior, then each analysed ensemble).
+    Raises KeyError when neither holds the parameter."""
     if params_ds is not None and name in params_ds:
         v = params_ds[name]
         arr = np.asarray(v, float)
         dims = [str(d).lower() for d in getattr(v, 'dims', ())]
         if arr.ndim == 2 and len(dims) == 2 and any(k in dims[0] for k in ('member', 'ens')):
             arr = arr.T                                       # -> (iteration, member)
+        if 'valid' in params_ds and arr.ndim == 2:
+            ok = np.asarray(params_ds['valid']).astype(bool).ravel()
+            if ok.size == arr.shape[1] and ok.any():
+                arr = arr.copy()
+                arr[:, ~ok] = np.nan
         return arr
+    if isinstance(dpp, dict) and isinstance(dpp.get(name), dict) and 'ini_perturbation' in dpp[name]:
+        return parm_evolution(dpp[name])
     raise KeyError(f"no ensemble stored for parameter '{name}'")
 
 

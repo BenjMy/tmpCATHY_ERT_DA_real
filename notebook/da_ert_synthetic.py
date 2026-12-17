@@ -761,6 +761,22 @@ if USE_ESMDA and not args.dry_run:
     save_meta()
 if USE_ESMDA and not args.dry_run and args.cleanup_vtk != 'none':
     simuDA._cleanup_vtk_files(args.cleanup_vtk)       # run_DA_sequential does it itself through DAConfig.cleanup_vtk
+if USE_ESMDA and not args.dry_run:
+    # <run>_run.json 'parameters' come from dict_parm_pert (prior + ONE update): replace final_mean / final_sd by the
+    # last ES-MDA iteration of <run>_params.nc (valid members), see esmda_posterior.py
+    _pnc = os.path.join(_prj, simuDA.project_name + '_params.nc')
+    try:
+        import esmda_posterior as _EP
+        if os.path.isfile(_pnc):
+            _summ = _EP.fix_run_json(_pnc)
+            run_meta['esmda']['posterior'] = _summ
+            save_meta()
+            print('[ES-MDA] posterior sd / prior sd (last iteration):',
+                  {k: round(v['final_sd'] / v['prior_sd'], 3) for k, v in _summ.items() if v['prior_sd'] > 0})
+        else:
+            print('[ES-MDA] no', _pnc, ': run.json final_sd left as written by pyCATHY')
+    except Exception as _e:
+        print('[ES-MDA] could not fix run.json from params.nc:', type(_e).__name__, _e)
 print("DA run finished:", da_name)
 print("run_meta:", META_FILE)
 print("(df_DA / ET_DA_xr backups are in", _prj, ") -> run plots_synthetic.py")

@@ -832,6 +832,19 @@ reduced chi-square per survey and overall (same definition, masks and log10 tran
 (held-out / final training chi-square: WARN >= 1.5, FAIL >= 3). Not yet done: held-out state errors against the truth in `plots_synthetic.py`
 (the states of all surveys are stored; `run_meta.esmda.n_train_surveys` marks the split).
 
+## ES-MDA posterior spread (`esmda_posterior.py`)
+
+For ES-MDA, the `parameters` block of `<run>_run.json` written by pyCATHY comes from `dict_parm_pert`, which holds the prior and
+ONE update: its `final_mean` / `final_sd` are not the posterior of the last iteration. `da_ert_synthetic.py` now rewrites them
+from the last iteration of `<run>_params.nc` (valid members; old values kept as `*_dict_parm_pert`, `final_source` says which),
+and `plots_synthetic.py` reads ES-MDA parameters from `params.nc` first. For runs made before this change:
+
+```bash
+cd notebook
+python esmda_posterior.py --all ../simulations --dry-run   # table: prior sd, final sd, sd/prior per parameter
+python esmda_posterior.py --all ../simulations             # rewrite every <run>_run.json
+```
+
 ## Resuming a killed ES-MDA run (`--resume`)
 
 Every ES-MDA update writes `<run>_meta/esmda_checkpoint.npz` (parameters, histories, random-generator state). If a run is killed
