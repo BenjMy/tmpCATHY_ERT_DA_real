@@ -1,5 +1,5 @@
 # =============================================================================
-# ONE entry point of the synthetic-twin scenario study: runs (nb7) -> diagnostics (nb8)
+# ONE entry point of the synthetic-twin scenario study: runs (da_ert_synthetic.py) -> diagnostics (plots_synthetic.py)
 # =============================================================================
 # Grid = case x scenario x DA type (EnKF / PF) x seed x NENS, each with DA, plus ONE open loop (withoutDA) per
 # case/scenario/seed/NENS (the open loop does not depend on the DA type). The scenarios are a ladder in the number of
@@ -7,13 +7,16 @@
 #
 #   python run_study.py --dry-run          # print the runs and the diagnostics call, simulate nothing
 #   python run_study.py                    # QUICK: first 10 survey times, NC, EnKF + PF, DA + open loop, then diagnostics
-#   python run_study.py --full             # all surveys (sim dir <root>simulations), NENS 100
+#   python run_study.py --full             # all surveys, NENS 100 (same run names / folders as run_matrix.py)
 #   python run_study.py --n-times 5 --nens 16 --scenarios ic ic_Ks_upd
-#   python run_study.py --stage diag       # diagnostics only, on every finished run of the sim dir
-# Run from anywhere (the children run in notebook/, ROOT = ../). Quick runs go to <root>simulations_n<N>/ so they never
-# mix with full runs. Resumable: finished runs are skipped (--force reruns). A failed run does not stop the study
-# (--stop-on-fail does); every failure is listed at the end and in <sim-dir>/study_report.json; exit code 1 if any.
-# Diagnostics = nb8_plots_synthetic.py on ALL finished runs of each case (scores vs truth, parameters, DA vs open loop).
+#   python run_study.py --stage diag       # diagnostics only, on the runs of this study
+# Paths come from data_path.toml (project_paths.py), like run_matrix.py; --root / --sim-dir / --log-dir override them.
+# Quick runs (N surveys) get the run-name tag n<N> (SYN_NC_ic_enkf_N32_s42_n10) and the folder <simulations>_n<N>/, so
+# they never mix with full runs in the folder or in registry/runs_registry.csv (written by da_ert_synthetic.py itself;
+# a run that dies before it registers is marked failed here, as run_matrix.py does).
+# Resumable: finished runs are skipped (--force reruns). A failed run does not stop the study (--stop-on-fail does);
+# every failure is listed at the end and in <sim-dir>/study_report.json; exit code 1 if any.
+# Diagnostics = plots_synthetic.py on every run of the study (scores vs truth, parameters, DA vs open loop).
 # =============================================================================
 import argparse
 import json
@@ -22,6 +25,8 @@ import subprocess
 import sys
 import time
 
+import project_paths as PP
+import run_registry as RR
 from twin_names import run_name
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,14 +47,16 @@ def parse_args(argv=None):
     ap.add_argument('--n-times', type=int, default=10, help='quick test: first N survey times only (default 10)')
     ap.add_argument('--full', action='store_true', help='all survey times (= --n-times 0)')
     ap.add_argument('--prior-bias', choices=['biased', 'none'], default='biased')
-    ap.add_argument('--extra', default='', help='extra nb7 arguments, e.g. "--obs-err 10 --inflation 1.2"')
-    ap.add_argument('--diag-extra', default='', help='extra nb8 arguments, e.g. "--detail-seed 42 --t-from-h 0"')
+    ap.add_argument('--extra', default='', help='extra da_ert_synthetic.py arguments, e.g. "--obs-err 10 --inflation 1.2"')
+    ap.add_argument('--diag-extra', default='', help='extra plots_synthetic.py arguments, e.g. "--detail-seed 42 --t-from-h 0"')
     ap.add_argument('--stage', choices=['runs', 'diag', 'both'], default='both')
-    ap.add_argument('--root', default='../', help='project folder (data/, simulations/); relative to notebook/')
-    ap.add_argument('--sim-dir', default=None, help='default <root>simulations_n<N> (quick) / <root>simulations (full)')
-    ap.add_argument('--log-dir', default=None, help='default <sim-dir>/logs')
-    ap.add_argument('--nb7', default=os.path.join(HERE, 'nb7_DA_ERT_synthetic.py'))
-    ap.add_argument('--nb8', default=os.path.join(HERE, 'nb8_plots_synthetic.py'))
+    ap.add_argument('--root', default=None, help='project root (default: data_path.toml)')
+    ap.add_argument('--sim-dir', default=None,
+                    help='default: [outputs].simulations of data_path.toml (+ _n<N> for a quick study)')
+    ap.add_argument('--log-dir', default=None, help='default: [outputs].logs of data_path.toml (where the registry points)')
+    ap.add_argument('--registry', default=None, help='runs_registry.csv (default: [outputs].run_registry of data_path.toml)')
+    ap.add_argument('--nb7', default=os.path.join(HERE, 'da_ert_synthetic.py'))
+    ap.add_argument('--nb8', default=os.path.join(HERE, 'plots_synthetic.py'))
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--force', action='store_true', help='rerun finished runs')
     ap.add_argument('--stop-on-fail', action='store_true')
@@ -64,17 +71,34 @@ def effective_n_times(a):
     return 0 if a.full else a.n_times
 
 
-def resolve_root(root):
-    """Absolute root WITH a trailing separator (nb7 / nb8 build paths as ROOT + 'data/...')."""
-    r = root if os.path.isabs(root) else os.path.normpath(os.path.join(HERE, root))
+def resolve_root(a):
+    """Root passed to the children, or None = they read data_path.toml. Absolute, WITH a trailing separator."""
+    if not a.root:
+        return None
+    r = a.root if os.path.isabs(a.root) else os.path.normpath(os.path.join(HERE, a.root))
     return r.rstrip(os.sep) + os.sep
 
 
 def resolve_sim_dir(a, root):
+    """--sim-dir as given; else the project's simulations folder (+ _n<N> for a quick study)."""
     if a.sim_dir:
         return os.path.abspath(a.sim_dir if os.path.isabs(a.sim_dir) else os.path.join(HERE, a.sim_dir))
+    P = PP.get()
+    base = P.simulations if (root is None or P.is_root(root)) else os.path.join(root, 'simulations')
     n = effective_n_times(a)
-    return os.path.join(root, 'simulations' if n == 0 else f'simulations_n{n}')
+    return base if n == 0 else f'{base}_n{n}'
+
+
+def resolve_log_dir(a, root):
+    if a.log_dir:
+        return os.path.abspath(a.log_dir)
+    P = PP.get()
+    return P.logs if (root is None or P.is_root(root)) else os.path.join(root, 'notebook', 'logs')
+
+
+def run_tag(a):
+    n = effective_n_times(a)
+    return f'n{n}' if n else ''
 
 
 def normalize_scenarios(names):
@@ -90,20 +114,23 @@ def normalize_scenarios(names):
 
 
 def _run(a, root, sim_dir, case, sc, da, nens, seed, with_da):
-    name = run_name(case, sc, da, nens, seed, with_da, a.prior_bias == 'biased')
+    tag = run_tag(a)
+    name = run_name(case, sc, da, nens, seed, with_da, a.prior_bias == 'biased', tag)
     cmd = [sys.executable, a.nb7, '--case', case, '--scenario', sc, '--da-type', da, '--nens', str(nens),
-           '--seed', str(seed), '--prior-bias', a.prior_bias, '--root', root, '--sim-dir', sim_dir]
+           '--seed', str(seed), '--prior-bias', a.prior_bias, '--sim-dir', sim_dir]
+    if root:
+        cmd += ['--root', root]
     if not with_da:
         cmd.append('--no-da')
     if effective_n_times(a):
-        cmd += ['--n-times', str(effective_n_times(a))]
+        cmd += ['--n-times', str(effective_n_times(a)), '--tag', tag]
     cmd += a.extra.split()
     return dict(name=name, cmd=cmd, case=case, scenario=sc, da=da, nens=nens, seed=seed,
                 kind='DA' if with_da else 'open_loop')
 
 
 def plan_runs(a, root, sim_dir):
-    """The ordered list of runs (dicts with name, cmd, ...). ONE open loop per case/scenario/NENS/seed (nb7 needs --da-type enkf)."""
+    """The ordered list of runs (dicts with name, cmd, ...). ONE open loop per case/scenario/NENS/seed (needs --da-type enkf)."""
     nens_list = a.nens or [FULL_NENS if effective_n_times(a) == 0 else QUICK_NENS]
     runs = []
     for case in a.cases:
@@ -147,6 +174,19 @@ def call_logged(cmd, log_path, env=None):
         return -1, f'{type(e).__name__}: {e}'
 
 
+def mark_failed_in_registry(registry, name, log, sim_dir=None):
+    """The child may die before it registers itself (import error, bad argument): same safety net as run_matrix.py.
+    The row is the one of the run in `sim_dir` (the same name in another folder is another row)."""
+    try:
+        folder = os.path.join(sim_dir, name) if sim_dir else None
+        row = RR.find(name, folder, registry)
+        if row is None or row['status'] in ('started', ''):
+            RR.upsert(name, registry, status='failed', finished=time.strftime('%Y-%m-%d %H:%M:%S'), log=log,
+                      folder=folder)
+    except Exception as e:                                                   # the registry never stops a study
+        print(f"    [registry] not updated: {type(e).__name__}: {e}")
+
+
 def execute_runs(runs, a, sim_dir, log_dir):
     results = []
     for k, r in enumerate(runs, 1):
@@ -172,6 +212,7 @@ def execute_runs(runs, a, sim_dir, log_dir):
             else:
                 res['result'] = 'FAILED'
                 res['reason'] = err or f"rc={rc}, status={st}: {log_tail(log)}"
+                mark_failed_in_registry(a.registry, r['name'], log, sim_dir)
             print(f"    {res['result']} in {res['minutes']:.1f} min -> {log}" + (f"\n    {res['reason']}" if res['reason'] else ''))
         results.append(res)
         if res['result'] == 'FAILED' and a.stop_on_fail:
@@ -180,12 +221,14 @@ def execute_runs(runs, a, sim_dir, log_dir):
     return results
 
 
-def execute_diagnostics(a, root, sim_dir, log_dir):
-    """nb8 on every finished run of each case. A case with no finished run is reported as FAILED, not skipped silently."""
+def execute_diagnostics(a, root, sim_dir, log_dir, runs):
+    """plots_synthetic.py on every run of the study, per case. A case without finished run is reported FAILED, not skipped silently."""
     results = []
     env = dict(os.environ, MPLBACKEND='Agg')
     for case in a.cases:
-        cmd = [sys.executable, a.nb8, '--case', case, '--root', root, '--sim-dir', sim_dir] + a.diag_extra.split()
+        names = [r['name'] for r in runs if r['case'] == case]
+        cmd = [sys.executable, a.nb8, '--case', case, '--sim-dir', sim_dir] + (['--root', root] if root else []) \
+              + ['--runs'] + names + a.diag_extra.split()
         res = dict(case=case, result='', reason='', summary_csv=None, log=os.path.join(log_dir, f'diagnostics_{case}.log'))
         if a.dry_run:
             res['result'] = 'dry-run'
@@ -221,9 +264,9 @@ def summarize(run_res, diag_res):
 
 def main(argv=None):
     a = parse_args(argv)
-    root = resolve_root(a.root)
+    root = resolve_root(a)
     sim_dir = resolve_sim_dir(a, root)
-    log_dir = os.path.abspath(a.log_dir) if a.log_dir else os.path.join(sim_dir, 'logs')
+    log_dir = resolve_log_dir(a, root)
     runs = plan_runs(a, root, sim_dir)
     n_t = effective_n_times(a)
     print(f"study: {'FULL (all survey times)' if n_t == 0 else f'QUICK (first {n_t} survey times)'} | "
@@ -234,7 +277,7 @@ def main(argv=None):
     if a.stage in ('runs', 'both'):
         run_res = execute_runs(runs, a, sim_dir, log_dir)
     if a.stage in ('diag', 'both') and not (a.stop_on_fail and any(r['result'] == 'FAILED' for r in run_res)):
-        diag_res = execute_diagnostics(a, root, sim_dir, log_dir)
+        diag_res = execute_diagnostics(a, root, sim_dir, log_dir, runs)
     text, n_fail = summarize(run_res, diag_res)
     print('\n' + text)
     if not a.dry_run and os.path.isdir(sim_dir):

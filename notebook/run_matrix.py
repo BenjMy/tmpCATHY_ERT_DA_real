@@ -14,6 +14,8 @@ import subprocess
 import sys
 import time
 
+import project_paths as PP
+import run_registry as RR
 from twin_names import run_name
 
 PRESETS = {
@@ -33,14 +35,17 @@ ap.add_argument('--prior-bias', choices=['biased', 'none'], default='biased')
 ap.add_argument('--open-loop', action='store_true', help='also run each combination without assimilation')
 ap.add_argument('--extra', default='', help='extra nb7 arguments, e.g. "--obs-err 10 --inflation 1.2"')
 ap.add_argument('--delta', type=float, default=None)
-ap.add_argument('--root', default='../')
-ap.add_argument('--sim-dir', default=None)
-ap.add_argument('--script', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'nb7_DA_ERT_synthetic.py'))
-ap.add_argument('--log-dir', default='logs')
+ap.add_argument('--root', default=None, help='project root (default: data_path.toml)')
+ap.add_argument('--sim-dir', default=None, help='default: [outputs].simulations of data_path.toml')
+ap.add_argument('--script', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'da_ert_synthetic.py'))
+ap.add_argument('--log-dir', default=None, help='default: [outputs].logs of data_path.toml')
 ap.add_argument('--dry-run', action='store_true')
 ap.add_argument('--force', action='store_true')
 ap.add_argument('--stop-on-fail', action='store_true')
 a = ap.parse_args()
+PTH = PP.get()        # (P below is the preset)
+a.root = a.root or PTH.root_str
+a.log_dir = a.log_dir or PTH.logs
 
 P = PRESETS.get(a.preset, dict(cases=['NC'], scenarios=['ic_VGP_upd'], da=['enkf'], seeds=[42], nens=100))
 cases = a.cases or P['cases']
@@ -48,7 +53,7 @@ scenarios = a.scenarios or P['scenarios']
 das = a.da or P['da']
 seeds = a.seeds or P['seeds']
 nens_list = a.nens or [P['nens'] or 100] if a.preset != 'ens' or a.nens else [32, 64, 128]
-sim_dir = a.sim_dir or os.path.join(a.root, 'simulations')
+sim_dir = a.sim_dir or (PTH.simulations if PTH.is_root(a.root) else os.path.join(a.root, 'simulations'))
 biased = a.prior_bias == 'biased'
 
 
@@ -99,6 +104,12 @@ for k, (name, cmd) in enumerate(runs, 1):
     with open(os.path.join(a.log_dir, name + '.log'), 'w') as log:
         rc = subprocess.call(cmd, stdout=log, stderr=subprocess.STDOUT)
     res = 'ok' if rc == 0 and status(name) == 'finished' else f'FAILED (rc={rc}, status={status(name)})'
+    if not res == 'ok':      # nb7 may have died before it could register itself (import error, bad argument ...)
+        _dir = os.path.join(sim_dir, name)
+        _row = RR.find(name, _dir)
+        if _row is None or _row['status'] in ('started', ''):
+            RR.upsert(name, status='failed', finished=time.strftime('%Y-%m-%d %H:%M:%S'),
+                      log=os.path.join(a.log_dir, name + '.log'), folder=_dir)
     print(f"    {res} in {(time.time() - t0) / 60:.1f} min -> {a.log_dir}/{name}.log")
     summary.append((name, res))
     if res != 'ok' and a.stop_on_fail:

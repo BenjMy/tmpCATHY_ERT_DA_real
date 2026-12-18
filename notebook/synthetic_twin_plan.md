@@ -16,7 +16,7 @@ Date: 2026-10-23. Status: step 0 (config), nb6 (truth + synthetic ERT), library 
 | `site_params.json` | `INFILTRATION_START` NC 2023-10-09 11:00, HC 14:00; Ks experiment NC 2e-6, HC 5e-8 m/s | Reuse the same time reference (`ert_schedule.py`). |
 | `ert_schedule.py` | `COMP_TO_LABEL` has `heavy_comp` and `no_comp` only; `check_schedule` requires strictly increasing times and CATHY t > 0 | OK for NC and HC. |
 | `scenario_nc_ERT.toml` | VGP prior nominals **equal the truth** (0.44/0.38/0.40, 1.4/1.42/1.4, 0.04/0.065/0.07); IC prior -1.5 ± 0.5 vs truth [-2.4, -1.3, -1.15] | The VGP prior is currently unbiased. A twin experiment needs an explicit, documented prior bias (section 4). |
-| `make_scenario_nc_VGP.py` | NC only; no Ks entry; no zones | Generalise for HC (2 zones) and add Ks. |
+| `make_scenario_nc_ert.py` | NC only; no Ks entry; no zones | Generalise for HC (2 zones) and add Ks. |
 | `simulate_ERT.create_ERT_survey_pg` | `ert.simulate(..., noiseLevel=fwdNoiseLevel)`; `noiseAbs` only passed if `fwdNoiseAbs` is given | See issue I1: the DA forward may add unseeded absolute noise. |
 | `nb2` vs `nb1` | Different cell size (0.1 vs 0.5 m), rain (0.04 vs 0.05 m), irrigation start (2 vs 3 h), IC | Globals in `nc_model.py` (`DELTA`, `IRR`, `IRR_START_HOUR`, `IC_TRUE`, …) must become per-case. |
 
@@ -27,12 +27,12 @@ Date: 2026-10-23. Status: step 0 (config), nb6 (truth + synthetic ERT), library 
 | File | Role |
 |---|---|
 | `model_config.py` | Generalises `nc_model.py`: `CASES = {'NC': {...}, 'HC': {...}}`; `setup_model(simu, case, soil=…, ic_values=…, extra_times=…)`; ERT paths per case. Keeps all `nc_model` helpers (`build_times`, `snap_to_times`, `filter_tldat`, …). |
-| `make_scenarios.py` | Replaces `make_scenario_nc_VGP.py`: writes one toml per case, including Ks, zones, Archie, layered IC. |
-| `nb6_synth_truth_ERT.py` | Truth run, truth export, synthetic ERT `.tldat`, virtual TDR. |
-| `nb7_DA_ERT_synthetic.py` | nb5 driver, parametrised (CLI), reads the synthetic files, writes `run_meta.json`. |
+| `make_scenarios.py` | Replaces `make_scenario_nc_ert.py`: writes one toml per case, including Ks, zones, Archie, layered IC. |
+| `synthetic_truth_ert.py` | Truth run, truth export, synthetic ERT `.tldat`, virtual TDR. |
+| `da_ert_synthetic.py` | nb5 driver, parametrised (CLI), reads the synthetic files, writes `run_meta.json`. |
 | `run_matrix.py` | Loops over the scenario matrix and the seeds. |
-| `nb8_helpers.py` | Truth-aware helpers on top of `nb5_plot_helpers.py`. |
-| `nb8_plots_synthetic.py` | Comparison and validation figures and tables. |
+| `plots_synthetic_helpers.py` | Truth-aware helpers on top of `da_plot_helpers.py`. |
+| `plots_synthetic.py` | Comparison and validation figures and tables. |
 
 ---
 
@@ -50,7 +50,7 @@ Date: 2026-10-23. Status: step 0 (config), nb6 (truth + synthetic ERT), library 
 
 ---
 
-## 3. Step 1: `nb6_synth_truth_ERT.py`
+## 3. Step 1: `synthetic_truth_ert.py`
 
 For each case (`NC`, `HC`):
 
@@ -73,7 +73,7 @@ For each case (`NC`, `HC`):
 
 ---
 
-## 4. Step 2: `nb7_DA_ERT_synthetic.py`
+## 4. Step 2: `da_ert_synthetic.py`
 
 Copy of nb5 with these changes only:
 
@@ -85,7 +85,7 @@ Copy of nb5 with these changes only:
 6. **Prior bias** (explicit, logged), applied through `soil_overrides` and the toml means:
    - VGP: SATCELL_VG × 1.3, n_VG − 0.08, thetar_VG + 0.01 relative to truth (about 1.2σ of the current priors: cv 25 %, σ_n ≈ 0.07, σ_θr = 0.02). Keep the truth inside ±2σ.
    - Ks: factor 5 on a log scale (σ_log10 ≈ 0.5).
-   - IC: keep homogeneous prior -1.5 ± 0.5 (truth is layered: structural error).
+   - IC: ~~homogeneous prior -1.5 ± 0.5 (truth is layered: structural error)~~ → per-layer prior, mean = `ic_true`, ± 0.5 (todo.md 5.1 (a)); `--ic-prior-mean -1.5` gives the old homogeneous prior.
    - A zero-bias reference run per scenario (prior = truth) to separate DA error from prior bias.
 7. **Scenario toml** (`make_scenarios.py`): add
    - `Ks` (PERMX/Y/Z together, log-normal, per material; physical bounds): confirm the pyCATHY parameter name and write rule in `perturbate` (the commented plot call in nb5 uses `parm='Ks'`);
@@ -112,9 +112,9 @@ Do not run the full product. Order: (1) ic-only EnKF with and without bias, NC; 
 
 ---
 
-## 6. Step 4: `nb8_plots_synthetic.py` (+ `nb8_helpers.py`)
+## 6. Step 4: `plots_synthetic.py` (+ `plots_synthetic_helpers.py`)
 
-Reuse `nb5_plot_helpers.py` (ensemble stats, probes, profiles, `parm_evolution`, `parm_shift_table`, rejections). Add:
+Reuse `da_plot_helpers.py` (ensemble stats, probes, profiles, `parm_evolution`, `parm_shift_table`, rejections). Add:
 
 1. **States vs truth.** At the probe nodes (15/30/50 cm), `sw` and `psi`: ensemble median + 5-95 % band + member lines, truth as a black line, virtual TDR as dots, ERT survey times as dotted vertical lines. Use `sw_bef_update_` (forecast) and the analysis separately. Truth aligned to `atm_times[c]` (state at the END of window c).
 2. **Profiles at survey times** (nb5 `profiles_figure`) with the truth profile.
@@ -150,7 +150,7 @@ Reuse `nb5_plot_helpers.py` (ensemble stats, probes, profiles, `parm_evolution`,
 | I5 | nb2 | `n_compacted_layers` (`searchsorted(..., 'right') + 1`) over-counts by one and is not used; the compacted layers are actually 1:6 (0-20 cm) although the comment says ~30 cm. | Decide the true depth, set the slice from it, delete the print. |
 | I6 | nb1/nb2/`nc_model` | Overlapping label slices at layer 10 (harmless, see 2.6). | Use disjoint slices or comment it. |
 | I7 | nb1 vs nb2 | `read_outputs('sw')` returns `(df, time)`, `read_outputs('psi')` only a `df` in the scripts: check against the source (needed for the truth export). | Verify in pyCATHY. |
-| I8 | `make_scenario_nc_VGP.py` | VGP drawn independently (existing FIXME). In the twin the truth VGP are exact material constants, so correlation matters less, but keep the FIXME. | Later: joint draw (Botto et al. 2018). |
+| I8 | `make_scenario_nc_ert.py` | VGP drawn independently (existing FIXME). In the twin the truth VGP are exact material constants, so correlation matters less, but keep the FIXME. | Later: joint draw (Botto et al. 2018). |
 
 ---
 
@@ -188,7 +188,7 @@ All new files are in `twin/`; library changes are in `pycathy_twin_fixes.patch` 
 | `model_config.py` | `CASES` NC/HC copied from nb1/nb2 (soil tables, IC, band, irrigation, rain, ET); `setup_model`, `biased_overrides`, `truth_parameters`, `sensor_phi`, `ert_paths(synthetic=True)`; re-exports the `nc_model` helpers | `test_model_config.py` (tables equal nb1/nb2, band, irrigation, bias, sensor porosity) |
 | `synth_tools.py` | `.tldat` read/write keeping the real file layout, seeded multiplicative log-normal noise, Archie, time lookup | `test_synth_tools.py` on the real `st5t00.tldat` (2837 good rows, sigma_log10 ~ 0.0217 for 5 %, round trip, accepted by `filter_tldat`) |
 | `ert_frame.py` | ERT <-> CATHY frame choice factored out of nb5 | compiled |
-| `nb6_synth_truth_ERT.py` | truth run -> sw/psi/nodal porosity -> Archie -> `trace_mesh` -> pyGIMLi forward -> 5 % noise -> `.tldat` with the real quadrupoles; virtual TDR; `truth_<case>.pkl` + json | py_compile only (needs CATHY + pyGIMLi) |
+| `synthetic_truth_ert.py` | truth run -> sw/psi/nodal porosity -> Archie -> `trace_mesh` -> pyGIMLi forward -> 5 % noise -> `.tldat` with the real quadrupoles; virtual TDR; `truth_<case>.pkl` + json | py_compile only (needs CATHY + pyGIMLi) |
 | `make_scenarios.py` | 7 scenarios per case (ic, ic+VGP, +VGP upd, +Ks upd, Archie upd, VGP+Ks, full) with `material` (NC) / `zone_material` (HC); biased or unbiased prior; `Kz_ratio` stub (off) | `test_make_scenarios.py` (all 14 pass the library validator) |
 
 ### 11.2 Library changes (`pycathy_twin_fixes.patch`)
@@ -210,7 +210,7 @@ All new files are in `twin/`; library changes are in `pycathy_twin_fixes.patch` 
 - **Observation time**: obs stamped with the start of the model window and compared to the state at the window end (`obs_window_start`), unchanged from nb5.
 - **Noise**: only in the data (log-normal, 5 %, seeded, seed + 1000 x survey index); pyGIMLi noise is disabled (`noiseLevel = 0`, `noiseAbs = 0`). The DA uses `ERT_DATA_ERR = 5 %` on log(rhoa).
 - **Quadrupoles**: those of the real files (valid rows), so the synthetic data have the real geometry; rows with rhoa <= 0.01 after the forward are dropped.
-- **Prior bias** (to avoid a trivially perfect prior): Ks x5, SATCELL x1.3, n -0.08, thetar +0.01, IC -1.5 +/- 0.5 vs layered truth. A zero-bias reference run is kept.
+- **Prior bias** (to avoid a trivially perfect prior): Ks x5, SATCELL x1.3, n -0.08, thetar +0.01, IC: per layer, centred on the layered truth (was -1.5 +/- 0.5, todo.md 5.1 (a)). A zero-bias reference run is kept.
 - **Archie truth**: prior (a, m, n) = (0.3, 1.7, 1.7), or `--archie offset` = (0.4, 1.85, 1.55) so the DA has a petrophysical error to recover; rFluid = 1/(588e-4) ~ 17 ohm.m.
 - **Ks anisotropy**: option (c-lite) chosen, i.e. the truth stays equal to nb2 and the prior keeps the base kz/kx per row; a separate `Kz_ratio` parameter is an extension (section 13).
 
@@ -288,10 +288,10 @@ States vs truth at probes and profiles (RMSE, bias), spread-skill ratio, 90 % co
 | 2 | `synth_tools.py`, `ert_frame.py`, nb6 | written, nb6 not run |
 | 3 | Library patch L1-L5 + tests | done, no regression |
 | 4 | `make_scenarios.py` | done |
-| 5 | `nb7_DA_ERT_synthetic.py` | written (py_compile + pyflakes clean, `--help` works, not run): nb5 with CLI, case config, synthetic ERT (times read from `truth_<case>.pkl`), generated scenarios, biased prior, `ERT_DATA_ERR = 5`, `fwdNoiseAbs = 0`, unique run name `SYN_<case>_<scenario>_<da>_N<nens>_s<seed>`, `cache/`, `run_meta.json` (config, checks, status, traceback), asserts that DA and truth share atm times and delta |
+| 5 | `da_ert_synthetic.py` | written (py_compile + pyflakes clean, `--help` works, not run): nb5 with CLI, case config, synthetic ERT (times read from `truth_<case>.pkl`), generated scenarios, biased prior, `ERT_DATA_ERR = 5`, `fwdNoiseAbs = 0`, unique run name `SYN_<case>_<scenario>_<da>_N<nens>_s<seed>`, `cache/`, `run_meta.json` (config, checks, status, traceback), asserts that DA and truth share atm times and delta |
 | 6 | `run_matrix.py`, `twin_names.py` | written: presets quick / main / ens, `--open-loop` adds the no-DA reference, resumes (skips `finished` runs), one log per run, `--dry-run` tested |
-| 7 | `nb8_helpers.py`, `nb8_plots_synthetic.py` | written; helpers unit-tested (`test_nb8_helpers.py`), whole script tested end to end on fake truth + fake runs with a stub DA class (`test_nb8_e2e.py`); real df_DA / dict_parm_pert layout still to confirm at the first run. Per run: states at the sensor nodes (+ virtual TDR), profiles, metrics in time (all / inside / outside the ERT block: RMSE, spread-skill, 90 % coverage, CRPS), parameters vs truth. Across runs: summary.csv, heat maps scenario x DA, box plots over seeds, parameter z / contraction / coverage, ensemble-size study |
-| 8 | First real run NC (nb6 -> nb7 -> nb8), then HC | **next, needs CATHY + pyGIMLi**: `python nb6_synth_truth_ERT.py --case NC`, then `python run_matrix.py --preset quick --dry-run`, then without `--dry-run`, then `python nb8_plots_synthetic.py --case NC` |
+| 7 | `plots_synthetic_helpers.py`, `plots_synthetic.py` | written; helpers unit-tested (`test_plots_synthetic_helpers.py`), whole script tested end to end on fake truth + fake runs with a stub DA class (`test_nb8_e2e.py`); real df_DA / dict_parm_pert layout still to confirm at the first run. Per run: states at the sensor nodes (+ virtual TDR), profiles, metrics in time (all / inside / outside the ERT block: RMSE, spread-skill, 90 % coverage, CRPS), parameters vs truth. Across runs: summary.csv, heat maps scenario x DA, box plots over seeds, parameter z / contraction / coverage, ensemble-size study |
+| 8 | First real run NC (nb6 -> nb7 -> nb8), then HC | **next, needs CATHY + pyGIMLi**: `python synthetic_truth_ert.py --case NC`, then `python run_matrix.py --preset quick --dry-run`, then without `--dry-run`, then `python plots_synthetic.py --case NC` |
 | 9 | `Kz_ratio` extension, multi-zone Archie | optional |
 
 ### Decisions taken (23 Oct 2026, from your answers)

@@ -1,8 +1,8 @@
 # =============================================================================
 # Shared nb1 model definition (Agripolis 3D, uncompacted soil)
 # =============================================================================
-# Used by nb4a_DA_solution_soil3D_nc.py (truth run) and
-# nb4_DA_soil3D_nc.py (DA / open-loop run) so both share exactly the same setup.
+# Used by twin_truth_swc_nc.py (truth run) and
+# da_swc_twin_nc.py (DA / open-loop run) so both share exactly the same setup.
 import numpy as np
 import pandas as pd
 import pyCATHY.meshtools as mt
@@ -81,12 +81,15 @@ def obs_window_start(obs_times, atm_times):
     return out
 
 
-def setup_model(simu, ic_values, extra_times=None):
+def setup_model(simu, ic_values, extra_times=None, forcing=None):
     """Build the nb1 model on a CATHY/DA object. Returns DEM and ic_nodes.
 
     extra_times: optional list of times [s] (e.g. ERT survey times) added to
     the hourly atmbc/output vector. Use the SAME list in the truth run and in
     the DA run so both share the same time grid.
+    forcing: optional dict(times, uniform, irr) from real_forcing.build_real_forcing
+    (real rain - ET0 everywhere + the irrigation on the central 2x2 m). None keeps
+    the synthetic forcing (constant ET, one irrigation value at IRR_START_HOUR).
     """
     ncell = int(np.round(X / DELTA))
     DEM = np.ones((ncell, ncell)) * ELEVATION
@@ -127,15 +130,22 @@ def setup_model(simu, ic_values, extra_times=None):
     simu.update_ic(INDP=1, IPOND=0, pressure_head_ini=ic_nodes)
 
     # atmospheric forcing (ET everywhere + irrigation on central 2x2 m)
-    times = build_times(extra_times).tolist()
     ny, nx = DEM.shape
     cx, cy, hs = nx // 2, ny // 2, int(2.0 / DELTA / 2)
     atm_steps = []
-    for t in times:
-        atm = np.ones((ny + 1, nx + 1)) * ET
-        if t == IRR_START_HOUR * HOUR:
-            atm[cy - hs:cy + hs, cx - hs:cx + hs] = IRR
-        atm_steps.append(atm)
+    if forcing is None:
+        times = build_times(extra_times).tolist()
+        for t in times:
+            atm = np.ones((ny + 1, nx + 1)) * ET
+            if t == IRR_START_HOUR * HOUR:
+                atm[cy - hs:cy + hs, cx - hs:cx + hs] = IRR
+            atm_steps.append(atm)
+    else:
+        times = [float(t) for t in forcing['times']]
+        for u, q in zip(forcing['uniform'], forcing['irr']):
+            atm = np.ones((ny + 1, nx + 1)) * u
+            atm[cy - hs:cy + hs, cx - hs:cx + hs] += q
+            atm_steps.append(atm)
     simu.update_atmbc(HSPATM=0, IETO=1, time=times, netValue=atm_steps)
 
     simu.update_parm(TIMPRTi=times, TRAFLAG=0, VTKF=2,
@@ -171,6 +181,14 @@ ERT_COMP_LEVELS = {
 def ert_paths(root='../', comp_level='no_comp'):
     """Return dict with data_dir, sequence, mesh (3D campaign)."""
     _, prefix, suffix = ERT_COMP_LEVELS[comp_level]
+    import project_paths as _PP
+    _P = _PP.get()
+    if _P.is_root(root):            # data_path.toml decides the folders when root is the project root
+        return dict(
+            data_dir=os.path.join(_P.data_3d, prefix + suffix, 'procdata'),
+            sequence=os.path.join(_P.sequence_dir, 'seq3d_from_st5t00tldat.shm'),
+            mesh=_P.mesh_forward,
+        )
     d3 = os.path.join(root, 'data', '3d')
     return dict(
         data_dir=os.path.join(d3, prefix + suffix, 'procdata'),

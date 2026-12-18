@@ -3,10 +3,10 @@
 # run_twin.sh - ONE entry point of the two DA experiments on ERT data
 #
 #   SYNTHETIC TWIN  nb6 (synthetic truth + noisy ERT) -> nb7 (DA: EnKF | PF | ES-MDA) -> nb8 (figures / tables)
-#   REAL DATA       nb5 (EnKF | PF, sequential)  +  nb6_ESMDA (ES-MDA smoother)  -> nb5_..._plots (figures)
+#   REAL DATA       da_ert_seq_real_nc (EnKF | PF, sequential)  +  da_ert_esmda_real (ES-MDA smoother)  -> da_ert_seq_real_nc_plots (figures)
 #
 # PUT THIS FILE NEXT TO THE .py FILES (nb5_..., nb6_..., nb7_..., nb8_..., run_matrix.py, make_scenarios.py,
-# nc_model.py, ert_schedule.py, nb5_plot_helpers.py, scenario_nc_ERT.toml, ...).
+# nc_model.py, ert_schedule.py, da_plot_helpers.py, scenario_nc_ERT.toml, ...).
 # It runs from that folder (the scripts expect ROOT=../ = the project folder with data/ and simulations/).
 #
 # ---- QUICK START: THE TWO CALLS THAT RUN EVERYTHING ---------------------------------------
@@ -37,9 +37,9 @@
 #   CASE=NC ./run_twin.sh plots                          # status table, then nb8 figures + tables (REAL=0: without the real-data ones)
 # ---- REAL DATA: commands and examples ---------------------------------------------------
 #   Scripts (defaults = same folder as this file; override with the variable):
-#     REAL_NB5    nb5_DA_ERT_soil3D_nc.py       sequential DA, EnKF or PF (REAL_USE_PF=1)
-#     REAL_NB6    nb6_ESMDA_ERT_soil3D_nc.py    ES-MDA smoother (parameters only, 'ic' estimated as a parameter)
-#     REAL_PLOTS  nb5_DA_ERT_soil3D_nc_plots.py figures (--scenario, --da enkf|pf|esmda); no truth: no score figures
+#     REAL_NB5    da_ert_seq_real_nc.py       sequential DA, EnKF or PF (REAL_USE_PF=1)
+#     REAL_NB6    da_ert_esmda_real.py    ES-MDA smoother (parameters only, 'ic' estimated as a parameter)
+#     REAL_PLOTS  da_ert_seq_real_nc_plots.py figures (--scenario, --da enkf|pf|esmda); no truth: no score figures
 #   Commands ([sc...] = scenario names; none given = every name of REAL_SCENARIOS):
 #     ./run_twin.sh real-everything [sc...]    for each scenario: PF (noDA, withDA) -> EnKF (noDA, withDA) -> ES-MDA
 #                                              (withDA, withoutDA; ES-MDA uses a small ensemble, NENS_ESMDA_REAL,
@@ -105,8 +105,14 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"          # folder of this file = folder of the .py files
 NB_DIR="${NB_DIR:-$HERE}"                                      # working directory of the runs (scripts use ROOT=../)
-ROOT="${ROOT:-../}"
 PY="${PY:-python}"
+# every folder comes from data_path.toml (project_paths.py); ROOT / SIM_DIR / SYN_DIR / PYCATHY still override it
+pp() { $PY "$HERE/project_paths.py" --get "$1" 2>/dev/null || true; }
+SIMARG=(); [ -z "${SIM_DIR:-}" ] || SIMARG=(--sim-dir "$SIM_DIR")      # forwarded to nb7 / run_matrix / nb8 only when set explicitly
+ROOT="${ROOT:-$(pp root_str)}"; ROOT="${ROOT:-../}"
+SIM="${SIM_DIR:-$(pp simulations)}"; SIM="${SIM:-${ROOT}simulations}"
+SYN_DIR="${SYN_DIR:-$(pp synthetic_dir)}"; SYN_DIR="${SYN_DIR:-${ROOT}data/3d/synthetic}"
+[ -z "${PYCATHY:-}" ] && PYCATHY="$(pp pycathy)"
 
 # pyCATHY: already importable, or a clone given by PYCATHY, or a clone found next to this folder
 if [ -z "${PYCATHY:-}" ] && ! $PY -c "import pyCATHY" 2>/dev/null; then
@@ -122,9 +128,9 @@ SEED="${SEED:-1}"
 DA="${DA:-enkf}"                                               # enkf | pf | esmda (smoother)
 BIAS="${BIAS:-none}"                                           # none (prior centred on the truth) | biased
 EXTRA="${EXTRA:-}"                                             # extra nb7 arguments
-REAL_NB5="${REAL_NB5:-$HERE/nb5_DA_ERT_soil3D_nc.py}"
-REAL_PLOTS="${REAL_PLOTS:-$HERE/nb5_DA_ERT_soil3D_nc_plots.py}"                                   # real-data plotting script (no truth: no score figures)
-REAL_NB6="${REAL_NB6:-$HERE/nb6_ESMDA_ERT_soil3D_nc.py}"        # real-data ES-MDA script (smoother)
+REAL_NB5="${REAL_NB5:-$HERE/da_ert_seq_real_nc.py}"
+REAL_PLOTS="${REAL_PLOTS:-$HERE/da_ert_seq_real_nc_plots.py}"                                   # real-data plotting script (no truth: no score figures)
+REAL_NB6="${REAL_NB6:-$HERE/da_ert_esmda_real.py}"        # real-data ES-MDA script (smoother)
 REAL_SCENARIOS="${REAL_SCENARIOS:-nc_ERT_ic nc_ERT_ic_VGP_pert nc_ERT_ic_VGP_upd nc_ERT_ic_VGP_Archie_pert nc_ERT_ic_VGP_pert_Archie_upd nc_ERT_ic_VGP_Archie_upd}"  # names in scenario_nc_ERT.toml
 REAL_DAS="${REAL_DAS:-enkf pf}"                                 # sequential filters of real-seq (nb5): enkf | pf
 REAL_PLOT_DAS="${REAL_PLOT_DAS:-enkf pf esmda}"                 # methods plotted by real-plots (folders that do not exist are skipped)
@@ -177,11 +183,11 @@ fi
 
 nb7() {  # nb7 <scenario> [more args]
   local sc="$1"; shift
-  $PY "$HERE/nb7_DA_ERT_synthetic.py" --case "$CASE" --scenario "$sc" --da-type "$DA" --nens "$NENS" \
-      --seed "$SEED" --prior-bias "$BIAS" --root "$ROOT" $EXTRA "$@"
+  $PY "$HERE/da_ert_synthetic.py" --case "$CASE" --scenario "$sc" --da-type "$DA" --nens "$NENS" \
+      --seed "$SEED" --prior-bias "$BIAS" --root "$ROOT" "${SIMARG[@]}" $EXTRA "$@"
 }
 run_status() {  # table of the runs of the case: what each one left on disk (pyCATHY.DA.run_status)
-  $PY -m pyCATHY.DA.run_status "${ROOT}simulations" --glob "${STATUS_GLOB:-SYN_${CASE}_*}" "$@" \
+  $PY -m pyCATHY.DA.run_status "$SIM" --glob "${STATUS_GLOB:-SYN_${CASE}_*}" "$@" \
     || echo "(pyCATHY.DA.run_status not available: update pyCATHY)"
 }
 real_plots() {  # real_plots [scenario ...]: figures of every finished real run (method x scenario); missing folders are skipped
@@ -190,8 +196,8 @@ real_plots() {  # real_plots [scenario ...]: figures of every finished real run 
   [ ${#scs[@]} -gt 0 ] || read -r -a scs <<< "$REAL_SCENARIOS"
   for sc in "${scs[@]}"; do
     for da in $REAL_PLOT_DAS; do
-      case "$da" in esmda) pre="NC_ERT_ESMDA_";; pf) pre="NC_ERT_PF_";; *) pre="NC_ERT_";; esac
-      if [ ! -d "${ROOT}simulations/${pre}withDA_${sc}${REAL_RUN_SUFFIX}" ]; then
+      case "$da" in esmda) pre="${REAL_CASE:-NC}_ERT_ESMDA_";; pf) pre="NC_ERT_PF_";; *) pre="NC_ERT_";; esac
+      if [ ! -d "$SIM/${pre}withDA_${sc}${REAL_RUN_SUFFIX}" ]; then
         echo "[skip] plots $da $sc: no run folder"; continue
       fi
       echo "================ real plots: $da  $sc ================"
@@ -225,11 +231,11 @@ real_loop() {  # real_loop <kind: seq|pf|enkf|esmda> [scenario ...]: one run per
         if [ "$w" = "1" ]; then tag=withDA; else tag=withoutDA; fi
         pf=0
         case "$da" in
-          esmda) prj="NC_ERT_ESMDA_${tag}_${sc}${REAL_RUN_SUFFIX}"; marker="_esmda_result.pkl" ;;
+          esmda) prj="${REAL_CASE:-NC}_ERT_ESMDA_${tag}_${sc}${REAL_RUN_SUFFIX}"; marker="_esmda_result.pkl" ;;
           pf)    prj="NC_ERT_PF_${tag}_${sc}${REAL_RUN_SUFFIX}";    marker="_finished.txt"; pf=1 ;;
           *)     prj="NC_ERT_${tag}_${sc}${REAL_RUN_SUFFIX}";       marker="_finished.txt" ;;
         esac
-        if [ -f "${ROOT}simulations/$prj/${prj}${marker}" ] && [ "${REAL_FORCE:-0}" != "1" ] && [ "${REAL_DRY_RUN:-0}" != "1" ]; then
+        if [ -f "$SIM/$prj/${prj}${marker}" ] && [ "${REAL_FORCE:-0}" != "1" ] && [ "${REAL_DRY_RUN:-0}" != "1" ]; then
           echo "[skip] $da $tag $sc: finished (REAL_FORCE=1 to redo)"; continue
         fi
         echo "================ real $da: $tag  $sc ================"
@@ -252,11 +258,11 @@ real_run() {  # real_run <da: enkf|pf|esmda> <w: 1 = withDA | 0 = withoutDA> <sc
   [ -f "$script" ] || { echo "script not found: $script (REAL_NB5 / REAL_NB6)"; return 1; }
   if [ "$w" = "1" ]; then tag=withDA; else tag=withoutDA; fi
   case "$da" in
-    esmda) prj="NC_ERT_ESMDA_${tag}_${sc}${REAL_RUN_SUFFIX}"; marker="_esmda_result.pkl" ;;
+    esmda) prj="${REAL_CASE:-NC}_ERT_ESMDA_${tag}_${sc}${REAL_RUN_SUFFIX}"; marker="_esmda_result.pkl" ;;
     pf)    prj="NC_ERT_PF_${tag}_${sc}${REAL_RUN_SUFFIX}";    marker="_finished.txt"; pf=1 ;;
     *)     prj="NC_ERT_${tag}_${sc}${REAL_RUN_SUFFIX}";       marker="_finished.txt" ;;
   esac
-  if [ -f "${ROOT}simulations/$prj/${prj}${marker}" ] && [ "${REAL_FORCE:-0}" != "1" ] && [ "${REAL_DRY_RUN:-0}" != "1" ]; then
+  if [ -f "$SIM/$prj/${prj}${marker}" ] && [ "${REAL_FORCE:-0}" != "1" ] && [ "${REAL_DRY_RUN:-0}" != "1" ]; then
     echo "[skip] $da $tag $sc: finished (REAL_FORCE=1 to redo)"; return 0
   fi
   echo "================ real $da: $tag  $sc ================"
@@ -296,7 +302,7 @@ real_parallel() {  # real_parallel "<da:w> ..." [scenario ...]: scenarios in par
   ncpu=$(nproc); usable=$(( ncpu - REAL_RESERVE_CORES )); [ "$usable" -ge 1 ] || usable=1
   [ "$REAL_JOBS" -le "$usable" ] || { echo "REAL_JOBS=$REAL_JOBS > $usable usable cores: using $usable"; REAL_JOBS=$usable; }
   per=$(( usable / REAL_JOBS ))
-  logdir="${ROOT}simulations/real_logs"; mkdir -p "$logdir"
+  logdir="$SIM/real_logs"; mkdir -p "$logdir"
   echo "parallel: $REAL_JOBS jobs x $per cores (cores 0-$(( REAL_JOBS * per - 1 )) of $ncpu; $(( ncpu - REAL_JOBS * per )) left free), logs: $logdir/<scenario>.log"
   for sc in "${scs[@]}"; do
     while :; do                                                  # wait for a free slot and enough RAM
@@ -328,8 +334,8 @@ real_parallel() {  # real_parallel "<da:w> ..." [scenario ...]: scenarios in par
   return $failed
 }
 real_has() { case " $REAL_DAS " in *" $1 "*) return 0;; esac; return 1; }   # is <enkf|pf> in REAL_DAS ?
-truth_file() { echo "${ROOT}data/3d/synthetic/$1/truth_$1.pkl"; }
-matrix() { $PY "$HERE/run_matrix.py" --root "$ROOT" --prior-bias "$BIAS" ${EXTRA:+--extra "$EXTRA"} "$@"; }
+truth_file() { echo "$SYN_DIR/$1/truth_$1.pkl"; }
+matrix() { $PY "$HERE/run_matrix.py" --root "$ROOT" "${SIMARG[@]}" --prior-bias "$BIAS" ${EXTRA:+--extra "$EXTRA"} "$@"; }
 
 case "$cmd" in
   plan)
@@ -359,7 +365,7 @@ case "$cmd" in
     flag=""; [ "$BIAS" = "none" ] && flag="--no-bias"
     $PY "$HERE/make_scenarios.py" $flag ${KZ_RATIO:+--kz-ratio} "$@" ;;
   truth)
-    $PY "$HERE/nb6_synth_truth_ERT.py" --case "$CASE" --root "$ROOT" --noise-pct "${NOISE:-5}" "$@" ;;
+    $PY "$HERE/synthetic_truth_ert.py" --case "$CASE" --root "$ROOT" --noise-pct "${NOISE:-5}" "$@" ;;
   da)        [ $# -ge 1 ] || { usage; exit 1; }; sc="$1"; shift; nb7 "$sc" "$@" ;;
   openloop)  [ $# -ge 1 ] || { usage; exit 1; }; sc="$1"; shift; DA=enkf nb7 "$sc" --no-da "$@" ;;
   pair)      [ $# -ge 1 ] || { usage; exit 1; }; sc="$1"; shift; nb7 "$sc" "$@"; DA=enkf nb7 "$sc" --no-da "$@" ;;
@@ -377,10 +383,10 @@ case "$cmd" in
   status) run_status "$@" ;;
   plots)
     run_status || true                                          # which runs can be plotted, and why not (one line each)
-    a=(--case "$CASE" --root "$ROOT")
+    a=(--case "$CASE" --root "$ROOT" "${SIMARG[@]}")
     [ -n "${RUNS:-}" ] && a+=(--runs $RUNS)
     [ -n "${INCLUDE_RUNNING:-}" ] && a+=(--include-running)
-    rc=0; $PY "$HERE/nb8_plots_synthetic.py" "${a[@]}" "$@" || rc=$?
+    rc=0; $PY "$HERE/plots_synthetic.py" "${a[@]}" "$@" || rc=$?
     if [ -n "$REAL_PLOTS" ] && [ "${REAL:-1}" != "0" ]; then real_plots || true; fi
     exit $rc ;;
   real-plots) real_plots "$@" ;;
@@ -402,7 +408,7 @@ case "$cmd" in
   real-esmda) real_loop esmda "$@" ;;
   real-seq)   real_loop seq "$@" ;;
   real)
-    [ -f "$REAL_NB5" ] || { echo "set REAL_NB5=/path/to/the real-data notebook script (nb5 EnKF/PF or nb6_ESMDA)"; exit 1; }
+    [ -f "$REAL_NB5" ] || { echo "set REAL_NB5=/path/to/the real-data notebook script (da_ert_seq_real_nc EnKF/PF or da_ert_esmda_real)"; exit 1; }
     $PY "$REAL_NB5" "$@" ;;
   *) echo "unknown command: $cmd"; usage; exit 1 ;;
 esac

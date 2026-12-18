@@ -29,6 +29,9 @@ from nc_model import (HOUR, DAY, T_END, X, Y, MAXDEPTH, ELEVATION, ZR_THICK, NST
 MATERIAL_LAYERS_0 = {'A': list(range(0, 6)), 'B': list(range(6, 9)), 'C': list(range(9, NSTR))}
 SOIL_COLS = ['PERMX', 'PERMY', 'PERMZ', 'ELSTOR', 'POROS', 'VGPSATCELL', 'VGNCELL', 'VGRMCCELL']
 COMP_LEVEL = {'NC': 'no_comp', 'HC': 'heavy_comp'}
+# CATHY time stepping: ONE definition for the truth run, setup_model and the DA run (todo.md 5.3: they used to differ,
+# truth DELTAT = 0.1 s vs DA min(100 s, half the shortest window)). DELTAT = first time step of every (re)start.
+SOLVER = dict(DTMAX=1e3, DELTAT=1e-1, DTMIN=1e-3)
 
 
 def _soil(kx, ky, kz, phi, sat, n, thr):
@@ -60,7 +63,7 @@ CASES = {
               2: {'A': _soil(3e-7, 3e-7, 0.5e-8, 0.35, 0.55, 1.28, 0.045)}},
         # nb2 never sets zone 2 below layer 6: those rows keep the init_soil_SPP_map_df defaults.
         # False = faithful to nb2 (and warns); True = copy zone 1 (materials B, C) into zone 2.
-        zone2_fill_below=False,
+        zone2_fill_below=True,
         # Checked against st1t00.tldat (HC campaign): the 72 electrodes are IDENTICAL to NC, so the NC .shm is
         # valid as an electrode file (and for meshForward). The QUADRUPOLES differ (HC 4911 vs NC 4790, 4771
         # in common, 2203 good rows vs 2837): they always come from the HC data files themselves (templates).
@@ -172,7 +175,12 @@ def fill_soil_df(df, cfg, overrides=None):
 def biased_overrides(case, satcell_factor=1.3, n_shift=-0.08, thetar_shift=0.01, ks_factor=5.0,
                      n_min=1.05):
     """soil_overrides for a BIASED prior model: every (zone, material) of the truth is moved by the
-    given factors (VGPSATCELL x, VGNCELL +, VGRMCCELL +, PERMX/Y/Z x). Pass to setup_model(...)."""
+    given factors (VGPSATCELL x, VGNCELL +, VGRMCCELL +, PERMX/Y/Z x). Pass to setup_model(...).
+
+    Only the (zone, material) entries of CASES[case]['soil'] are biased. HC: zone 2 has material A only, so zone 2
+    B and C (copied from zone 1 by fill_soil_df, zone2_fill_below) stay at the TRUTH values while zone 1 B and C
+    are biased; they are not DA parameters either (make_scenarios.groups). Documented, not changed (todo.md 5.3);
+    pinned by tests/test_twin_vs_truth.py::test_biased_hc_leaves_zone2_below_a_at_truth_values. NC is unaffected."""
     cfg = get_case(case)
     out = {}
     for zone, mats in cfg['soil'].items():
@@ -216,12 +224,16 @@ def ert_paths(root='../', case='NC', synthetic=False):
     import os
     cfg = CASES[case]
     p = _nc.ert_paths(root, COMP_LEVEL[case])
-    p['sequence'] = os.path.join(root, 'data', '3d', cfg['sequence'])
+    import project_paths as _PP
+    _P = _PP.get()
+    _toml = _P.is_root(root)        # data_path.toml decides the folders when root is the project root
+    p['sequence'] = os.path.join(_P.sequence_dir if _toml else os.path.join(root, 'data', '3d'), cfg['sequence'])
     if not cfg['sequence_verified']:
         warnings.warn(f"{case}: electrode sequence {cfg['sequence']} is NOT verified for this campaign "
                       "(check CASES[...]['sequence'])")
     if synthetic:
-        p['data_dir'] = os.path.join(root, 'data', '3d', 'synthetic', case, 'procdata')
+        p['data_dir'] = os.path.join(_P.synthetic_dir if _toml else os.path.join(root, 'data', '3d', 'synthetic'),
+                                     case, 'procdata')
     return p
 
 
@@ -246,7 +258,17 @@ def load_case_ert_files(root='../', case='NC', times_h=None, stabilize_period=No
 # -----------------------------------------------------------------------------
 # Model builder (needs pyCATHY)
 # -----------------------------------------------------------------------------
-def setup_model(simu, case='NC', ic_values=None, extra_times=None, soil_overrides=None, delta=None):
+def restore_zone(simu, case='NC', delta=None):
+    """Write the zone raster of `case` again. CATHY's preprocessor (simu.run_preprocessor) overwrites prepro/zone with
+    1s, and the processor reads that file: without this call the HC compacted band is lost (1 zone; scenario check
+    'zones must be in 1..1'). Call it right AFTER run_preprocessor and before run_processor. No-op for NC (no band)."""
+    zones = zones_array(get_case(case, delta))
+    if zones is not None:
+        simu.update_zone(zones)
+    return zones
+
+
+def setup_model(simu, case='NC', ic_values=None, extra_times=None, soil_overrides=None, delta=None, forcing=None):
     """Build the model of `case` on a CATHY/DA object. Returns (DEM, ic_nodes).
 
     ic_values     : layered initial pressure head [[v1], [v2], [v3]] for cfg['ic_ranges'];
@@ -255,6 +277,9 @@ def setup_model(simu, case='NC', ic_values=None, extra_times=None, soil_override
                     list in the truth run and in the DA run.
     soil_overrides: see fill_soil_df / biased_overrides (None = truth parameters).
     delta         : horizontal cell size override [m] (truth and DA must share it).
+    forcing       : optional dict(times, uniform, irr) of real_forcing.build_real_forcing (real data: rain - ET0
+                    on the whole surface, irrigation flux added in the irrigated square); None = the synthetic
+                    forcing of the case (atm_steps), unchanged.
     """
     import pyCATHY.meshtools as mt              # lazy: the pure helpers above need no pyCATHY
     cfg = get_case(case, delta)
@@ -280,6 +305,9 @@ def setup_model(simu, case='NC', ic_values=None, extra_times=None, soil_override
         nzones = int(zones.max())
     df = simu.init_soil_SPP_map_df(nzones=nzones, nstr=NSTR)
     fill_soil_df(df, cfg, soil_overrides)
+    _bad = df[SOIL_COLS].isna().any(axis=1)
+    if _bad.any():
+        warnings.warn(f"{int(_bad.sum())} soil rows have NaN values (zone, layer): {list(df.index[_bad])[:6]}...")
     simu.update_soil(SPP_map=df, FP_map=FP, PMIN=-1e12)
 
     ltop, lbot = mt.get_layer_depths(simu.dem_parameters)
@@ -289,9 +317,19 @@ def setup_model(simu, case='NC', ic_values=None, extra_times=None, soil_override
     assert ic_nodes.size == nnod, f"ic has {ic_nodes.size} values, CATHY expects {nnod}"
     simu.update_ic(INDP=1, IPOND=0, pressure_head_ini=ic_nodes)
 
-    times = build_times(extra_times).tolist()
-    simu.update_atmbc(HSPATM=0, IETO=1, time=times, netValue=atm_steps(cfg, times))
-    simu.update_parm(TIMPRTi=times, TRAFLAG=0, VTKF=2, IPRT1=4, DTMAX=1e3, DELTAT=1e-1, DTMIN=1e-3)
+    if forcing is None:
+        times = build_times(extra_times).tolist()
+        steps = atm_steps(cfg, times)
+    else:
+        times = [float(t) for t in forcing['times']]
+        y0, y1, x0, x1 = irrigation_window(cfg)
+        steps = []
+        for u, q in zip(forcing['uniform'], forcing['irr']):
+            a = np.ones((n + 1, n + 1)) * u
+            a[y0:y1, x0:x1] += q
+            steps.append(a)
+    simu.update_atmbc(HSPATM=0, IETO=1, time=times, netValue=steps)
+    simu.update_parm(TIMPRTi=times, TRAFLAG=0, VTKF=2, IPRT1=4, **SOLVER)
 
     simu.update_nansfneubc(no_flow=True)
     simu.update_nansfdirbc(no_flow=True)
