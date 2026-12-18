@@ -16,7 +16,7 @@ Date: 2026-10-23. Status: step 0 (config), nb6 (truth + synthetic ERT), library 
 | `site_params.json` | `INFILTRATION_START` NC 2023-10-09 11:00, HC 14:00; Ks experiment NC 2e-6, HC 5e-8 m/s | Reuse the same time reference (`ert_schedule.py`). |
 | `ert_schedule.py` | `COMP_TO_LABEL` has `heavy_comp` and `no_comp` only; `check_schedule` requires strictly increasing times and CATHY t > 0 | OK for NC and HC. |
 | `scenario_nc_ERT.toml` | VGP prior nominals **equal the truth** (0.44/0.38/0.40, 1.4/1.42/1.4, 0.04/0.065/0.07); IC prior -1.5 ± 0.5 vs truth [-2.4, -1.3, -1.15] | The VGP prior is currently unbiased. A twin experiment needs an explicit, documented prior bias (section 4). |
-| `make_scenario_nc_VGP.py` | NC only; no Ks entry; no zones | Generalise for HC (2 zones) and add Ks. |
+| `make_scenario_nc_ert.py` | NC only; no Ks entry; no zones | Generalise for HC (2 zones) and add Ks. |
 | `simulate_ERT.create_ERT_survey_pg` | `ert.simulate(..., noiseLevel=fwdNoiseLevel)`; `noiseAbs` only passed if `fwdNoiseAbs` is given | See issue I1: the DA forward may add unseeded absolute noise. |
 | `nb2` vs `nb1` | Different cell size (0.1 vs 0.5 m), rain (0.04 vs 0.05 m), irrigation start (2 vs 3 h), IC | Globals in `nc_model.py` (`DELTA`, `IRR`, `IRR_START_HOUR`, `IC_TRUE`, …) must become per-case. |
 
@@ -27,11 +27,11 @@ Date: 2026-10-23. Status: step 0 (config), nb6 (truth + synthetic ERT), library 
 | File | Role |
 |---|---|
 | `model_config.py` | Generalises `nc_model.py`: `CASES = {'NC': {...}, 'HC': {...}}`; `setup_model(simu, case, soil=…, ic_values=…, extra_times=…)`; ERT paths per case. Keeps all `nc_model` helpers (`build_times`, `snap_to_times`, `filter_tldat`, …). |
-| `make_scenarios.py` | Replaces `make_scenario_nc_VGP.py`: writes one toml per case, including Ks, zones, Archie, layered IC. |
+| `make_scenarios.py` | Replaces `make_scenario_nc_ert.py`: writes one toml per case, including Ks, zones, Archie, layered IC. |
 | `synthetic_truth_ert.py` | Truth run, truth export, synthetic ERT `.tldat`, virtual TDR. |
 | `da_ert_synthetic.py` | nb5 driver, parametrised (CLI), reads the synthetic files, writes `run_meta.json`. |
 | `run_matrix.py` | Loops over the scenario matrix and the seeds. |
-| `plots_synthetic_helpers.py` | Truth-aware helpers on top of `nb5_plot_helpers.py`. |
+| `plots_synthetic_helpers.py` | Truth-aware helpers on top of `da_plot_helpers.py`. |
 | `plots_synthetic.py` | Comparison and validation figures and tables. |
 
 ---
@@ -114,7 +114,7 @@ Do not run the full product. Order: (1) ic-only EnKF with and without bias, NC; 
 
 ## 6. Step 4: `plots_synthetic.py` (+ `plots_synthetic_helpers.py`)
 
-Reuse `nb5_plot_helpers.py` (ensemble stats, probes, profiles, `parm_evolution`, `parm_shift_table`, rejections). Add:
+Reuse `da_plot_helpers.py` (ensemble stats, probes, profiles, `parm_evolution`, `parm_shift_table`, rejections). Add:
 
 1. **States vs truth.** At the probe nodes (15/30/50 cm), `sw` and `psi`: ensemble median + 5-95 % band + member lines, truth as a black line, virtual TDR as dots, ERT survey times as dotted vertical lines. Use `sw_bef_update_` (forecast) and the analysis separately. Truth aligned to `atm_times[c]` (state at the END of window c).
 2. **Profiles at survey times** (nb5 `profiles_figure`) with the truth profile.
@@ -150,7 +150,7 @@ Reuse `nb5_plot_helpers.py` (ensemble stats, probes, profiles, `parm_evolution`,
 | I5 | nb2 | `n_compacted_layers` (`searchsorted(..., 'right') + 1`) over-counts by one and is not used; the compacted layers are actually 1:6 (0-20 cm) although the comment says ~30 cm. | Decide the true depth, set the slice from it, delete the print. |
 | I6 | nb1/nb2/`nc_model` | Overlapping label slices at layer 10 (harmless, see 2.6). | Use disjoint slices or comment it. |
 | I7 | nb1 vs nb2 | `read_outputs('sw')` returns `(df, time)`, `read_outputs('psi')` only a `df` in the scripts: check against the source (needed for the truth export). | Verify in pyCATHY. |
-| I8 | `make_scenario_nc_VGP.py` | VGP drawn independently (existing FIXME). In the twin the truth VGP are exact material constants, so correlation matters less, but keep the FIXME. | Later: joint draw (Botto et al. 2018). |
+| I8 | `make_scenario_nc_ert.py` | VGP drawn independently (existing FIXME). In the twin the truth VGP are exact material constants, so correlation matters less, but keep the FIXME. | Later: joint draw (Botto et al. 2018). |
 
 ---
 

@@ -1,6 +1,6 @@
 import json
 import numpy as np
-import nb5_plot_helpers as H
+import da_plot_helpers as H
 
 SC = dict(per_name=['ic', 'SATCELL_VG', 'n_VG', 'thetar_VG'],
           per_nom=[-1.5, [.44, .44, .38, .4, .4], [1.4, 1.4, 1.42, 1.4, 1.4], [.04, .04, .065, .07, .07]])

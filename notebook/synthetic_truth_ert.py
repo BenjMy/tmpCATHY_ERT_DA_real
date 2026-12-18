@@ -78,7 +78,7 @@ IRR_START_HOUR = cfg['irr_start_hour']
 STABILIZE_PERIOD = IRR_START_HOUR * HOUR
 MAX_SNAP_MIN = 30
 
-# Archie: nb5 constants (prior mean). 'offset' = +1 sigma a, +1 sigma m, -1 sigma n of make_scenario_nc_VGP.py
+# Archie: nb5 constants (prior mean). 'offset' = +1 sigma a, +1 sigma m, -1 sigma n of make_scenario_nc_ert.py
 WATER_EC_uScm = 588
 rFLUID = 1 / (WATER_EC_uScm * (1e-6 / 1e-2))
 ARCHIE_PRIOR = dict(a=0.3, m=1.7, n=1.7)

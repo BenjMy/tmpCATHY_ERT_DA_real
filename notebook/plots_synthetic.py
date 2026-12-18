@@ -2,7 +2,7 @@
 # Synthetic twin experiment: results, validation against the TRUE sw / psi / parameters, comparison of scenarios
 # =============================================================================
 # Plotting + scoring only (reads the runs of nb7 and the truth of nb6). Pure functions are in plots_synthetic_helpers.py
-# (unit-tested); the per-run layout follows nb5_DA_ERT_soil3D_nc_plots.py (median + 5-95 % band + thin members,
+# (unit-tested); the per-run layout follows da_ert_seq_real_nc_plots.py (median + 5-95 % band + thin members,
 # DA vs open loop, hours since irrigation, markers of irrigation / ERT surveys).
 #
 #   python plots_synthetic.py --case NC                       # every finished run of NC in ../simulations

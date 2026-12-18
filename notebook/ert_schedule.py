@@ -1,7 +1,7 @@
 """Real acquisition times of ERT surveys -> CATHY times (generic, no pygimli/CATHY import).
 
 Replaces the hand-typed placeholder table ERT_TIMES_H of nb5. Same time convention as
-nb3_compare_meas_vs_mod.py:  site_params.json holds INFILTRATION_START per experiment
+compare_sensors_vs_model.py:  site_params.json holds INFILTRATION_START per experiment
 ('HC', 'NC', ...) and CATHY t=0 is irr_start_hour BEFORE it.
 
     t_h   = (acquisition - INFILTRATION_START) [h]          (negative = before irrigation)

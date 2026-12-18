@@ -1,12 +1,12 @@
 # =============================================================================
-# Plot results of nb5_DA_ERT_soil3D_nc.py (ERT assimilation, field data)
+# Plot results of da_ert_seq_real_nc.py (ERT assimilation, field data)
 # =============================================================================
 # Plotting only. There is no synthetic truth here (real ERT surveys), so the comparison is:
 # ensemble with vs without DA, soil-moisture (SMC) sensors as INDEPENDENT validation data
 # (they are not assimilated), ERT misfit (RMS), parameter evolution and Archie scatter.
 # Scenario and method (--scenario, --da enkf|pf|esmda) are command-line arguments; path2prj / PARAM_NAMES as in nb5.
 #
-# Needs nb5_plot_helpers.py next to this file (like nc_model.py).
+# Needs da_plot_helpers.py next to this file (like nc_model.py).
 #
 # What is new (see nb5_plots_suggestions.md for the reasoning):
 #   - soil-moisture observations over the saturation plots: sw_obs = theta / porosity, with the
@@ -38,7 +38,7 @@ _PP0.get().setup_sys_path()
 from pyCATHY.DA.cathy_DA import DA
 import pyCATHY.plotters.cathy_plots as cplt
 from nc_model import (X, Y, ZR_THICK, IRR_START_HOUR, SENSOR_DEPTHS, SENSOR_PHI, build_times)
-import nb5_plot_helpers as H
+import da_plot_helpers as H
 
 mpl.rcParams.update({"axes.grid": True, "grid.color": "gray", "grid.linestyle": '--',
                      "grid.alpha": 0.4, "figure.constrained_layout.use": True,
@@ -52,7 +52,7 @@ path2prj = P.simulations_str
 PARAM_NAMES = ['ic']
 # Scenario, method and VGP control come from the command line (run_twin.sh real-plots passes them);
 # the defaults are the former hard-coded values:
-#   python nb5_DA_ERT_soil3D_nc_plots.py --scenario nc_ERT_ic_VGP_pert --da pf
+#   python da_ert_seq_real_nc_plots.py --scenario nc_ERT_ic_VGP_pert --da pf
 _ap = argparse.ArgumentParser(description='figures of one real-data run (nb5 EnKF / PF, nb6 ES-MDA)')
 _ap.add_argument('--scenario', default='nc_ERT_ic_VGP_upd', help="e.g. nc_ERT_ic_VGP_pert, nc_ERT_ic_VGP_Archie_upd")
 _ap.add_argument('--da', default='enkf', choices=['enkf', 'pf', 'esmda'], help='method of the run to plot')

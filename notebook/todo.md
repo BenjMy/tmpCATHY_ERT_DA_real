@@ -41,8 +41,8 @@ Legend: `[x]` done · `[ ]` to do · *italic* = note / answer
   - `notebook/cache/*.pkl` (6 files, `prior_NC_*`)
   - `notebook/logs/*.log` (24 files, `SYN_NC_*`)
 - [x] Untrack `__pycache__/` and `.ipynb_checkpoints/` (40 tracked files) and add them to `.gitignore`
-- [ ] `tests/nb5_dryrun_script.py` is stale vs nb5 (stub mesh is an empty file; nb5 now calls `pygimli.load` on it and checks the CATHY vtk -> segfault). Now opt-in (`NB5_DRYRUN=1`, subprocess). Fix: stub `pygimli.load` / give `Mesh` `n_cells`, `cell_centers`, write the CATHY vtk path
-- [x] Failing test `tests/test_nb5_plot_helpers.py::test_evolution_and_shift_flags`: its spread ratio sat exactly on the 0.1 COLLAPSE limit (float noise decided); test data moved to 0.09, code unchanged
+- [ ] `tests/da_ert_seq_dryrun_script.py` is stale vs nb5 (stub mesh is an empty file; nb5 now calls `pygimli.load` on it and checks the CATHY vtk -> segfault). Now opt-in (`NB5_DRYRUN=1`, subprocess). Fix: stub `pygimli.load` / give `Mesh` `n_cells`, `cell_centers`, write the CATHY vtk path
+- [x] Failing test `tests/test_da_plot_helpers.py::test_evolution_and_shift_flags`: its spread ratio sat exactly on the 0.1 COLLAPSE limit (float noise decided); test data moved to 0.09, code unchanged
 - [ ] Decide where the large tracked files go: `notebook/logs`, `data/**/duckdb.exe` (3 × 24 MB)
 
 ## 3. Reproducibility and run tracking
@@ -113,7 +113,7 @@ Legend: `[x]` done · `[ ]` to do · *italic* = note / answer
 
 *Why: the truth (`synthetic_truth_ert.py`, nb6) and the DA model (`da_ert_synthetic.py` -> `model_config.setup_model`) are built by two different scripts. Anything that differs besides the declared prior (soil bias, `ic` prior, Ks prior) is an unintended bias and would be read as a filter problem. Already checked in the code: `delta` (assert in `da_ert_synthetic.py`) and the noise % (warning). Everything else below is NOT checked yet.*
 
-*Reference = the `truth_<CASE>.pkl` (keys `delta, atm_times, nodes, soil_table, ic_nodes, params, archie_truth, fwd_mesh, da_mesh, ert_frame, surveys, tdr_nodes, ...`). Target = the DA project built by `setup_model` (CATHY input files in `<run>/input/`) with `--prior-bias none` and the truth parameters. Idea: build the DA model WITHOUT running CATHY (`dry-run` / preprocessor only) and compare it with the truth, for NC and HC. Put them in `tests/test_twin_vs_truth.py`; the ones that need CATHY/pyCATHY are skipped when it is not installed (like `test_nb5_dryrun.py`).*
+*Reference = the `truth_<CASE>.pkl` (keys `delta, atm_times, nodes, soil_table, ic_nodes, params, archie_truth, fwd_mesh, da_mesh, ert_frame, surveys, tdr_nodes, ...`). Target = the DA project built by `setup_model` (CATHY input files in `<run>/input/`) with `--prior-bias none` and the truth parameters. Idea: build the DA model WITHOUT running CATHY (`dry-run` / preprocessor only) and compare it with the truth, for NC and HC. Put them in `tests/test_twin_vs_truth.py`; the ones that need CATHY/pyCATHY are skipped when it is not installed (like `test_da_ert_seq_dryrun.py`).*
 
 *Done (config level, **no CATHY needed**): both projects are built by the same `model_config.setup_model`, so `tests/test_twin_vs_truth.py` runs it twice on a recording stand-in of the CATHY object (`FakeCathy`; `pyCATHY.meshtools` faked for these tests only) with the arguments of `synthetic_truth_ert.py` and of `da_ert_synthetic.py`, and compares what is written (mesh inputs, soil table, `ic`, `atmbc`, `parm`, boundary conditions). 22 tests pass for NC and HC; 3 deliberate breaks of `model_config.py` (irrigation hour, ic ignored, bias on POROS) are caught. What still needs the real files / a run is in the unticked items and as 7 skipped tests with the same names.*
 
@@ -284,7 +284,7 @@ of weak-signal quadrupoles (see nc_model.unreliable_quadrupoles: homogeneous tes
 
 **Done**
 - [x] `ligher_run.py` → `lighten_run.py` (`git mv`; README, tests, `lighter_protocol.py`, `export_results.py` updated; `grep -r ligher` finds only this note)
-- [x] The synthetic-twin chain renamed with `git mv` (history kept), every reference updated in `README.md`, `run_twin.sh`, `run_matrix.py`, `nb4_DA_soil3D_nc.py` (comment), `synthetic_twin_plan.md`, the scripts' own docstrings and `tests/test_nb8_summarize.py` (import):
+- [x] The synthetic-twin chain renamed with `git mv` (history kept), every reference updated in `README.md`, `run_twin.sh`, `run_matrix.py`, `da_swc_twin_nc.py` (comment), `synthetic_twin_plan.md`, the scripts' own docstrings and `tests/test_nb8_summarize.py` (import):
 
 | Old | New |
 |---|---|
@@ -295,21 +295,21 @@ of weak-signal quadrupoles (see nc_model.unreliable_quadrupoles: homogeneous tes
 | `nb8_helpers.py` | `plots_synthetic_helpers.py` |
 
 - [x] Old → new table added to the README ("Renamed files")
-- *Checked: `git grep` finds no old name left outside this todo, the historical logs and `truth_meta_NC.json`; `bash -n run_twin.sh`, `py_compile` of all scripts, `pytest` (60 tests: 53 passed, 6 skipped, 1 failed = the already known `test_evolution_and_shift_flags` of section 2; `test_nb5_dryrun.py` and `test_scenario_nc_ERT.py` cannot be collected here, no pyCATHY). **No CATHY / pyGIMLi run was done after the rename**: do a `./run_twin.sh ... --dry-run` on the workstation first.*
-- *Left as it is on purpose: the old names inside `notebook/logs/*.log`, `data/3d/synthetic/NC/truth_meta_NC.json`, run `manifest.json` / `run_meta.json` and the registry (historical record of what was run); the short names `nb6` / `nb7` / `nb8` in comments; the output folder `figures_nb8/` (a path written by the code, other tools read it); the test file names (`test_nb8_summarize.py`, `test_nb5_plot_helpers.py`).*
+- *Checked: `git grep` finds no old name left outside this todo, the historical logs and `truth_meta_NC.json`; `bash -n run_twin.sh`, `py_compile` of all scripts, `pytest` (60 tests: 53 passed, 6 skipped, 1 failed = the already known `test_evolution_and_shift_flags` of section 2; `test_da_ert_seq_dryrun.py` and `test_scenario_nc_ERT.py` cannot be collected here, no pyCATHY). **No CATHY / pyGIMLi run was done after the rename**: do a `./run_twin.sh ... --dry-run` on the workstation first.*
+- *Left as it is on purpose: the old names inside `notebook/logs/*.log`, `data/3d/synthetic/NC/truth_meta_NC.json`, run `manifest.json` / `run_meta.json` and the registry (historical record of what was run); the short names `nb6` / `nb7` / `nb8` in comments; the output folder `figures_nb8/` (a path written by the code, other tools read it); the test file names (`test_nb8_summarize.py`, `test_da_plot_helpers.py`).*
 
 **Still open: names to decide (not proposed without reading what each one is used for)**
 
-- `nb2_cathy_soil3D_hc.py`, `nb3_compare_meas_vs_mod.py`, `nb4_*`, `nb4a_*`
-- `nb5_DA_ERT_soil3D_nc*.py`, `nb6_ESMDA_ERT_soil3D_nc.py`, `plot_6_ESMDA_synthetic.py`, `nb5_plot_helpers.py`
+- `forward_cathy_hc.py`, `compare_sensors_vs_model.py`, `nb4_*`, `nb4a_*`
+- `da_ert_seq_real_nc*.py`, `da_ert_esmda_real.py`, `plot_6_ESMDA_synthetic.py`, `da_plot_helpers.py`
 - `nc_model.py` / `model_config.py`, `ert_*.py`
 
 **Why the plotters are not split yet**
-- `plots_synthetic.py` (541 lines), `nb5_DA_ERT_soil3D_nc_plots.py` (597) are scripts with module-level state (`args`, `truth`, `RUN`, `scores_of`...) that the figure functions read as globals: splitting them into a `plotting/` package means passing that state explicitly, which needs a real `plots` run to verify.
+- `plots_synthetic.py` (541 lines), `da_ert_seq_real_nc_plots.py` (597) are scripts with module-level state (`args`, `truth`, `RUN`, `scores_of`...) that the figure functions read as globals: splitting them into a `plotting/` package means passing that state explicitly, which needs a real `plots` run to verify.
 - None of the `nbX` scripts can be run without CATHY + pyGIMLi, so only `grep` + `pytest` (stubs) can check a change here.
 
 - [ ] **Plotters in separate files** (a `plotting/` package or `*_plots.py` modules)
-  - Split the figure functions out of `plots_synthetic.py` (`fig_states`, `fig_profiles`, `fig_metrics`, `fig_params`, `compare_*`), `nb5_DA_ERT_soil3D_nc_plots.py`, `nb4_DA_soil3D_nc_plots.py`, `plot_6_ESMDA_synthetic.py`, `nb5_plot_helpers.py` / `plots_synthetic_helpers.py`
+  - Split the figure functions out of `plots_synthetic.py` (`fig_states`, `fig_profiles`, `fig_metrics`, `fig_params`, `compare_*`), `da_ert_seq_real_nc_plots.py`, `da_swc_twin_nc_plots.py`, `plot_6_ESMDA_synthetic.py`, `da_plot_helpers.py` / `plots_synthetic_helpers.py`
   - The `nbX` scripts keep only the CLI (arguments, loop over runs, calling the plotters)
 - [ ] **Rename files whose name does not say what they do.** Candidates:
   - ~~`nb1`, `nb6_synth`, `nb7`, `nb8`~~ *done: `forward_model_nc.py`, `synthetic_truth_ert.py`, `da_ert_synthetic.py`, `plots_synthetic.py`*

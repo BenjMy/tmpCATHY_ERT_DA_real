@@ -3,7 +3,7 @@
 # =============================================================================
 # Runs the forward model, extracts the VWC at the 15/30/50 cm sensor nodes and
 # writes noisy synthetic observations to <sol_dir>/solution_obs.pkl.
-# Run this once, then run nb4_DA_soil3D_nc.py.
+# Run this once, then run da_swc_twin_nc.py.
 # =============================================================================
 import os
 import shutil

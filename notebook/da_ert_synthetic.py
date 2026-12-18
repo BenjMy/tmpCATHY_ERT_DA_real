@@ -268,7 +268,9 @@ scenario_selected['transf_type'] = _tr_list
 list_parm2update = list(scenario_selected['listUpdateParm'])
 if USE_ESMDA and args.esmda_update_ic and not any(k.startswith('ic') for k in list_parm2update):
     # the smoother never updates states: the initial condition is estimated as a parameter (keys ic0..ic<ng-1>, one per layer group)
-    list_parm2update += [f'ic{_k}' for _k in range(len(MS.groups(CASE)[2]))]
+    # one key per ic group (ic_layers: 3 depth ranges in NC AND HC). It used len(MS.groups(CASE)[2]) = soil groups:
+    # 4 for HC (ic3 does not exist: resolve_parameter_names raises, or older pyCATHY ignores it).
+    list_parm2update += [f'ic{_k}' for _k in range(len(IC_PRIOR_MEANS))]
 
 _da_tag = args.da_type
 da_name = run_name(CASE, SCENARIO, _da_tag, NENS, SEED, WITH_DA, BIASED, args.tag)

@@ -1,5 +1,5 @@
 # =============================================================================
-# Plot results of nb4_DA_soil3D_nc.py (SWC assimilation, twin experiment)
+# Plot results of da_swc_twin_nc.py (SWC assimilation, twin experiment)
 # =============================================================================
 # Plotting only: reloads solution_obs.pkl (truth + synthetic obs, STEP A) and the
 # DA backups written by nb4 (with / without DA). No simulation is run.

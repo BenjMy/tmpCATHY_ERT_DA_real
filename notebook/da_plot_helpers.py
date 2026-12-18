@@ -1,5 +1,5 @@
 # =============================================================================
-# Helpers for nb5_DA_ERT_soil3D_nc_plots.py  (no pyCATHY import: testable on its own)
+# Helpers for da_ert_seq_real_nc_plots.py  (no pyCATHY import: testable on its own)
 # =============================================================================
 # df_DA (pyCATHY.DA.cathy_DA._DA_df) is a LONG table with one row per
 # (cycle, ensemble member, node):
@@ -289,7 +289,7 @@ def profile_at_time(df_red, nodes, t_h, col, atm_times, stabilize_s, ol=False, t
 # TDR / sensor CSV of nb3 (data/sensors/st1.csv | st5.csv, 3-row header, Port 1/2/3 = 15/30/50 cm)
 # -----------------------------------------------------------------------------
 def load_tdr_nb3(sensor_csv, site_params_json, exp_label, depths_cm=(15, 30, 50), bin_h=None, verbose=True):
-    """Same parsing/time reference as nb3_compare_meas_vs_mod.py -> DataFrame (index = hours since
+    """Same parsing/time reference as compare_sensors_vs_model.py -> DataFrame (index = hours since
     START OF IRRIGATION, one column per depth [cm], VWC m3/m3). INFILTRATION_START[exp_label] is t = 0."""
     import json
     with open(site_params_json) as f:
@@ -337,7 +337,7 @@ def plot_obs_vs_model(ax, stats, obs, phi, color='tab:green', tol_h=0.75):
 
 
 # =============================================================================
-# Parameters, rejections (pure functions, tested in test_nb5_plot_helpers.py)
+# Parameters, rejections (pure functions, tested in test_da_plot_helpers.py)
 # =============================================================================
 import json
 import re as _re
