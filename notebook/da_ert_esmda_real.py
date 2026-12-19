@@ -886,6 +886,11 @@ TOLUNS = float(os.environ.get('REAL_TOLUNS', 1e-3))
 simuDA.update_parm(IPRT1=2, TRAFLAG=0, DTMIN=1e-3, DTMAX=1e3,
                    DELTAT=1e2, VTKF=2, TOLUNS=TOLUNS)
 print(f'[SOLVER] TOLUNS = {TOLUNS:g}')
+# CATHY prints at the first time step >= each TIMPRT, up to one DTMAX late (and a few 0.01 s early with perturbed VG):
+# accept those prints as the state at the survey time, as da_ert_synthetic.py does (else ESMDATimeError).
+import pyCATHY.DA.esmda_cathy as _EC
+_EC.PRINT_LAG_TOL = 2.0 * 1e3                               # 2 x DTMAX
+_EC.PRINT_EARLY_TOL = 1.0
 
 # =============================================================================
 # 6. Run ES-MDA
